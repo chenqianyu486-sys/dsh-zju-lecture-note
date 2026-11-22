@@ -26,7 +26,9 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from zju_lecture.handout import compile_handout, render_handout  # noqa: E402
-from zju_lecture.study_notes import render_typst, split_review_labels  # noqa: E402
+from zju_lecture.study_notes import (  # noqa: E402
+    block_boundary, render_typst, split_review_labels,
+)
 
 PROOF_NOTE = """## 一小节
 
@@ -655,6 +657,117 @@ class TestQedGeometry(unittest.TestCase):
         # 方块在最后一行（允许 ±1 行高），而不是第一行。
         self.assertLess(abs(square_y - last_y), 18, (square_y, last_y, first_y))
         self.assertGreater(square_y, first_y + 40, (square_y, first_y))
+
+
+class TestImageEndsSpan(unittest.TestCase):
+    """独立图片行收尾跨段装置（v2.2.13：BJT 讲义图 7 被吞进 π 定义框）。
+
+    编译退出码 0 抓不到这种错位，只能靠 main.typ / 逐页 PNG；这里在渲染层
+    把「#figure 不能出现在 #definition(...)[…] 里」钉死。
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        with open(os.path.join(self.tmp.name, "fig.png"), "wb") as fh:
+            fh.write(b"\x89PNG\r\n\x1a\n")  # _resolve_image 只要求文件存在
+        self.note_path = os.path.join(self.tmp.name, "note.md")
+
+    def _render(self, text: str) -> str:
+        return render_handout(
+            text, workspace_root=self.tmp.name, note_path=self.note_path
+        ).typst
+
+    def test_standalone_image_ends_the_definition_span(self):
+        text = (
+            "## 2.5 小节\n\n"
+            "[定义] 混合 π 模型 —— 三条约定。\n\n"
+            "- 第一条。\n- 第二条。\n\n"
+            "![图 7](fig.png)\n"
+            "*图 7：T 型电路*\n\n"
+            "[定义] T 型等效电路 —— 正文。\n"
+        )
+        typst = self._render(text)
+        start = typst.index('#definition("1.1"')
+        # 第一个框的闭合括号：定义正文末尾紧跟的 "]"。
+        def_close = typst.index("]\n", start)
+        figure_at = typst.index("#figure")
+        self.assertLess(def_close, figure_at)
+        self.assertIn("- 第二条。", typst[start:def_close])
+        self.assertNotIn("T 型电路", typst[start:def_close])
+        self.assertIn('#figure(image("/fig.png", width: 100%)', typst)
+        self.assertIn("#h(2em)_图 7：T 型电路_", typst)
+
+    def test_first_image_after_marker_stays_in_the_box(self):
+        text = (
+            "## 一节\n\n"
+            "[例] 例 1 ——\n\n"
+            "![题面](fig.png)\n\n"
+            "$$\na = b\n$$\n"
+        )
+        typst = self._render(text)
+        example = typst[typst.index('#example("1.1"'):]
+        self.assertIn("#figure", example)
+        self.assertIn("$ a = b $", example)
+
+    def test_image_ends_a_proof_without_moving_qed(self):
+        text = (
+            "## 一节\n\n"
+            "[证明] 直接算：\n\n"
+            "$$\na = b\n$$\n\n"
+            "![配图](fig.png)\n\n"
+            "收尾段落在图后。\n"
+        )
+        typst = self._render(text)
+        figure = typst.index("#figure")
+        proof = typst[typst.index("#proof["):figure]
+        self.assertIn("$ a = b $", proof)
+        self.assertNotIn("收尾段落在图后", proof)
+        self.assertIn("#h(2em)收尾段落在图后", typst)
+
+    def test_inline_image_is_not_a_boundary(self):
+        text = (
+            "## 一节\n\n"
+            "[定义] 混合模型 —— 正文。\n\n"
+            "前面有字 ![小图](fig.png) 后面也有字。\n"
+        )
+        typst = self._render(text)
+        definition = typst[typst.index('#definition("1.1"'):]
+        self.assertIn("前面有字", definition)
+        self.assertIn("后面也有字", definition)
+        self.assertNotIn("#figure", definition)
+
+    def test_label_on_marker_line_survives_the_image_boundary(self):
+        text = (
+            "## 一节\n\n"
+            "[定义] π 模型 —— 正文 <def:pi>\n\n"
+            "![图](fig.png)\n"
+        )
+        typst = self._render(text)
+        self.assertIn("<def:pi>", typst)
+        self.assertEqual(typst.count("<def:pi>"), 1)
+        self.assertIn('"1.1"', typst)
+
+    def test_fill_in_chain_also_ends_at_the_image(self):
+        draft = (
+            "## 一节\n\n"
+            "[定义] π 模型 —— 三条约定。\n\n"
+            "![图 7](fig.png)\n\n"
+            "T 型正文。\n"
+        )
+        typst = render_typst(draft).typst
+        def_end = typst.index("三条约定。") + len("三条约定。")
+        def_end = typst.index("]", def_end)
+        fig_pos = typst.index("fig.png")
+        self.assertGreater(fig_pos, def_end)
+        self.assertIn("#h(2em)T 型正文。", typst)
+
+    def test_block_boundary_direct_cases(self):
+        self.assertTrue(block_boundary("![x](a.png)"))
+        self.assertTrue(block_boundary("![x](a.png)", proof=True))
+        self.assertFalse(block_boundary("![x](a.png)", after_marker=True))
+        self.assertFalse(block_boundary("有字 ![x](a.png) 也有字"))
+        self.assertFalse(block_boundary("![x](a.png \"题注\")", after_marker=True))
 
 
 if __name__ == "__main__":

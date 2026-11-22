@@ -13,6 +13,13 @@ from typing import Callable, Iterable, Iterator, List, Optional, Sequence, Tuple
 #: 行内代码：两端是相同数量、完整的一段反引号（``a ` b`` 需要双反引号包裹）。
 INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)")
 
+#: 独占一行的 Markdown 图片。两条 PDF 链路共用：handout 用它渲染 #figure，
+#: study_notes.block_boundary 用它判定跨段装置是否该收尾。
+#: 必须锚定 ^...$，否则「正文里夹一张行内图」也会被误判成结构边界。
+IMAGE_LINE_RE = re.compile(
+    r'^!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)$'
+)
+
 _FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})([^\r\n]*)[\r\n]*$")
 
 

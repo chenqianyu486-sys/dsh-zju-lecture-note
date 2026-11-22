@@ -37,7 +37,8 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .markdown_code import (
-    INLINE_CODE_RE, code_block_typst, fenced_line_flags, is_fence_close, transform_prose,
+    IMAGE_LINE_RE, INLINE_CODE_RE, code_block_typst, fenced_line_flags,
+    is_fence_close, transform_prose,
 )
 from .study_notes import (
     KNOT_BUDGET_PER_SECTION,
@@ -103,7 +104,8 @@ _LIST_RE = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
 _TABLE_SEP_RE = re.compile(
     r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$"
 )
-_IMAGE_RE = re.compile(r'^!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)$')
+#: 与 study_notes.block_boundary 共用同一条判据（单一来源，避免漂移）。
+_IMAGE_RE = IMAGE_LINE_RE
 _HR_RE = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
 #: 只剩破折号的「正文」：`[例] 标题 ——` 拆出来的残渣。
 _DASH_ONLY_RE = re.compile(r"^[—–-]+$")
@@ -790,6 +792,7 @@ def _collect_marker_body(
     first: str,
     absorb: bool,
     proof: bool = False,
+    name: str = "",
 ) -> Tuple[List[str], int]:
     """收集标记行之后的正文行，返回 ``(行列表, 下一个待处理下标)``。
 
@@ -802,11 +805,21 @@ def _collect_marker_body(
     total = len(lines)
     if absorb:
         code_lines = list(fenced_line_flags(lines))
+        seen_content = False
+        # 题面截图例外只对 [例] 生效：[定义]/[定理] 标记行自带正文，
+        # 紧跟其后的图是讲解配图而非题面，必须收尾（BJT 讲义图 7 就是这么错位的）。
+        title_shot = name == "例"
         while index < total:
             raw = lines[index]
             stripped = raw.strip()
-            if not code_lines[index] and block_boundary(stripped, proof=proof):
+            if not code_lines[index] and stripped and block_boundary(
+                stripped,
+                proof=proof,
+                after_marker=title_shot and not seen_content,
+            ):
                 break
+            if stripped:
+                seen_content = True
             body.append(raw)
             index += 1
     else:
@@ -1104,7 +1117,8 @@ def _collect_refs(lines: Sequence[str]) -> Dict[str, str]:
         # 与 _render_body 用同一个收集器：框可以跨段，<label> 也可能写在
         # 最后一段末尾；两处必须同进同退，编号才不会漂。
         body_lines, index = _collect_marker_body(
-            lines, index, marker.group(2), _absorbs_blocks(name), name == "证明"
+            lines, index, marker.group(2), _absorbs_blocks(name),
+            name == "证明", name,
         )
         counts["knot"] = counts.get("knot", 0) + 1
         number = (str(section) + "." if section else "") + str(counts["knot"])
@@ -1176,7 +1190,8 @@ def _render_body(
         if marker and marker.group(1) in MARKERS:
             name = marker.group(1)
             body_lines, index = _collect_marker_body(
-                lines, index + 1, marker.group(2), _absorbs_blocks(name), name == "证明"
+                lines, index + 1, marker.group(2), _absorbs_blocks(name),
+                name == "证明", name,
             )
             call, _shape = MARKERS[name]
             number = ""

@@ -36,8 +36,8 @@
     },
     {
       "path": "references/format-spec.md",
-      "sha256": "3469f655d3380757d285d332c509e7e6d03efa409d41bde2e3854a0a4e089fcd",
-      "size": 19405,
+      "sha256": "9fa23d9550c30f6f4acae1478ab7e89efd73cb5f4c6e3b84fdbf5974f8ddf990",
+      "size": 19596,
       "mode": "0644"
     },
     {
@@ -72,8 +72,8 @@
     },
     {
       "path": "references/typography-spec.md",
-      "sha256": "9469004b78726221327734405753e1f9f82d95289b34fbb004a569b28941f946",
-      "size": 19473,
+      "sha256": "0a0f53a1ed271851ee9f85491420f5b7421e85863502700b5c2ddb1837ce9240",
+      "size": 19661,
       "mode": "0644"
     }
   ]

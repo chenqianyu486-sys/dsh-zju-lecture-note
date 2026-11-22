@@ -39,8 +39,8 @@ from itertools import count
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .markdown_code import (
-    INLINE_CODE_RE, code_block_typst, fenced_line_flags, is_fence_close,
-    opening_fence, transform_prose,
+    IMAGE_LINE_RE, INLINE_CODE_RE, code_block_typst, fenced_line_flags,
+    is_fence_close, opening_fence, transform_prose,
 )
 
 __all__ = [
@@ -1569,7 +1569,9 @@ def _is_marker_line(text: str) -> bool:
     )
 
 
-def block_boundary(text: str, proof: bool = False) -> bool:
+def block_boundary(
+    text: str, proof: bool = False, after_marker: bool = False
+) -> bool:
     """跨段装置是否应该在这一行**收尾**（两条 PDF 链路共用）。
 
     框与证明本来就该跨段（v2.2.4：公式与段落不能掉出框外），但「跨段」不能
@@ -1577,10 +1579,13 @@ def block_boundary(text: str, proof: bool = False) -> bool:
     下一段讲解，`[定义]` 后面常跟着推导与结论。旧规则只认标题、已知标记与
     整行粗体，实地讲义里出现过一个定义框吞掉推导、提示块甚至列表的情况。
 
-    这里补四条**结构性**边界，都是「作者显然在开一个新块」的信号：
+    这里补五条**结构性**边界，都是「作者显然在开一个新块」的信号：
 
     * 引用 / 提示块（``>``）—— 独立块，不属于上一个装置；
     * 以 ``⚠`` 开头的提醒段 —— 同样是独立提示，不应该被 qed 或方框包住；
+    * 独占一行的图片 —— 图片自带 figure 语义，不属于上一个装置；
+      ``after_marker=True`` 时跳过：紧跟标记行的首图是题面截图，留在框内。
+      ``proof=True`` 不豁免图片，否则 qed 会落到图后（见 TestQedGeometry）；
     * 粗体小标题 + 冒号（可带时间码）—— 例题四段式标签例外；
     * 短引导词 + 时间码 + 冒号 —— 与上一条同义，只是没加粗；
       ``proof=True`` 时跳过，避免把证明从中间截断（qed 会停在半路）；
@@ -1596,6 +1601,8 @@ def block_boundary(text: str, proof: bool = False) -> bool:
     if _is_marker_line(stripped) or _PSEUDO_HEADING_RE.match(stripped):
         return True
     if stripped.startswith(">") or stripped.startswith("\u26a0"):
+        return True
+    if IMAGE_LINE_RE.match(stripped) and not after_marker:
         return True
     bold = _BOLD_LEAD_RE.match(stripped)
     if bold and bold.group(1).strip() not in _REVIEW_HEAD_LABELS:
@@ -1620,11 +1627,20 @@ def _collect_block_lines(
     total = len(lines)
     proof = name == "证明"
     code_lines = list(fenced_line_flags(lines))
+    seen_content = False
+    # 题面截图例外只对 [例] 生效，理由同 handout._collect_marker_body。
+    title_shot = name == "例"
     while cursor < total:
         raw = lines[cursor]
         stripped = raw.strip()
-        if not code_lines[cursor] and stripped and block_boundary(stripped, proof=proof):
+        if not code_lines[cursor] and stripped and block_boundary(
+            stripped,
+            proof=proof,
+            after_marker=title_shot and not seen_content,
+        ):
             break
+        if stripped:
+            seen_content = True
         body.append(raw)
         cursor += 1
     while body and not body[0].strip():
@@ -2048,13 +2064,21 @@ def _structural_label_lines(lines: Sequence[str]) -> Dict[int, str]:
             elif _marker_absorbs_blocks(name):
                 block: List[int] = []
                 cursor = index + 1
+                seen_content = False
                 while cursor < total:
+                    stripped = lines[cursor].strip()
                     if (
                         not code_lines[cursor]
-                        and lines[cursor].strip()
-                        and block_boundary(lines[cursor].strip(), proof=(name == "证明"))
+                        and stripped
+                        and block_boundary(
+                            stripped,
+                            proof=(name == "证明"),
+                            after_marker=(name == "例") and not seen_content,
+                        )
                     ):
                         break
+                    if stripped:
+                        seen_content = True
                     block.append(cursor)
                     cursor += 1
 

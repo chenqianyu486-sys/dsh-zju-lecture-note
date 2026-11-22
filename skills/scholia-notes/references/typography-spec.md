@@ -336,6 +336,8 @@ divider.stroke = 0.4pt
 
 - [ ] **看逐页 PNG**：框的内容块错位不会报错（`#theorem[标题][正文][多余内容]`
       里的第二块会被当成来源标签渲染成小字，退出码仍是 0）。
+      另确认 `#figure` 没被吞进 `#definition` / `#theorem` / `#example[... ]`：
+      独立图片行收尾跨段框，只有 `[例]` 标记后的首图作为题面留在框内。
 - [ ] 对外分发前跑一次 `pdffonts out.pdf`，确认没有 `Optima` / `Avenir Next` /
       `Menlo` / `Songti SC` / `SimSun` / `Microsoft YaHei`。
 - [ ] 确认方框确实都是「值得被引用」的那几个。
