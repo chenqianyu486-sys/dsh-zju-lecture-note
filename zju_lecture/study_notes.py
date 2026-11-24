@@ -495,6 +495,7 @@ _TYPST_BARE_NAMES = (
         "product", "integral", "sum", "dots",
         "overbrace", "underbrace", "overline", "underline",
         "hat", "tilde", "bar", "vec", "dot", "ddot", "compose", "degree",
+        "attach", "stretch",
     })
 )
 
@@ -535,6 +536,7 @@ _SUPPORTED_LATEX_COMMANDS = frozenset(
         "mathrm", "mathit", "mathsf", "mathtt", "mathbb",
         "mathcal", "mathscr", "mathfrak", "mathbf", "boldsymbol",
         "overbrace", "underbrace", "hspace",
+        "xrightarrow", "xleftarrow",
         "text", "textbf", "textit",
     }
 )
@@ -561,6 +563,32 @@ def _read_group(text: str, index: int) -> Tuple[Optional[str], int]:
             depth -= 1
             if depth == 0:
                 return text[index + 1:pos], pos + 1
+    return None, index
+
+
+def _read_bracket_group(text: str, index: int) -> Tuple[Optional[str], int]:
+    """从 ``index`` 处读一个可嵌套花括号的方括号可选参数 ``[...]``。"""
+    if index >= len(text) or text[index] != "[":
+        return None, index
+    bracket_depth = 0
+    brace_depth = 0
+    pos = index
+    while pos < len(text):
+        char = text[pos]
+        if char == "\\":
+            pos += 2
+            continue
+        if char == "{":
+            brace_depth += 1
+        elif char == "}" and brace_depth > 0:
+            brace_depth -= 1
+        elif char == "[" and brace_depth == 0:
+            bracket_depth += 1
+        elif char == "]" and brace_depth == 0:
+            bracket_depth -= 1
+            if bracket_depth == 0:
+                return text[index + 1:pos], pos + 1
+        pos += 1
     return None, index
 
 
@@ -1107,6 +1135,35 @@ def latex_to_typst(expression: str, inline: bool = False) -> Tuple[str, List[str
                     index = next_index
                     continue
                 _emit(command + "(" + latex_to_typst(argument)[0] + ")", next_index)
+                index = next_index
+                continue
+
+            if command in ("xrightarrow", "xleftarrow"):
+                arrow = "→" if command == "xrightarrow" else "←"
+                below_raw, next_index = _read_bracket_group(expression, index)
+                above_raw, next_index = _read_group(expression, next_index)
+                if above_raw is None:
+                    warnings.append(f"\\{command}")
+                    _emit(arrow, next_index)
+                    index = next_index
+                    continue
+                above_t, issues_a = latex_to_typst(above_raw)
+                warnings.extend(issues_a)
+                above_t = above_t.strip()
+                below_t = ""
+                if below_raw is not None:
+                    below_raw_t, issues_b = latex_to_typst(below_raw)
+                    warnings.extend(issues_b)
+                    below_t = below_raw_t.strip()
+                if above_t and below_t:
+                    rendered = f"attach(stretch({arrow}), t: {above_t}, b: {below_t})"
+                elif above_t:
+                    rendered = f"attach(stretch({arrow}), t: {above_t})"
+                elif below_t:
+                    rendered = f"attach(stretch({arrow}), b: {below_t})"
+                else:
+                    rendered = arrow
+                _emit(rendered, next_index)
                 index = next_index
                 continue
 
@@ -1830,7 +1887,7 @@ _TYPST_SAFE_WORDS = (
         "bb", "RR", "NN", "ZZ", "CC", "QQ",
         "upright", "op", "compose", "norm", "abs", "floor", "ceil", "round",
         "diag", "rank", "Res", "tr", "det", "lim", "max", "min", "sup", "inf",
-        "wide", "thin", "med", "slash", "degree",
+        "wide", "thin", "med", "slash", "degree", "attach", "stretch",
     })
 )
 
