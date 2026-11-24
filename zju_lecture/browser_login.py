@@ -747,6 +747,11 @@ def _launch_browser(binary: str, profile: str, url: str) -> subprocess.Popen:
     }
     if IS_WIN:
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        if hasattr(subprocess, "STARTUPINFO"):
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0)
+            si.wShowWindow = 1  # SW_SHOWNORMAL: override any inherited SW_HIDE from windowsHide: true
+            kwargs["startupinfo"] = si
     try:
         return subprocess.Popen(args, **kwargs)
     except OSError as exc:
@@ -755,6 +760,18 @@ def _launch_browser(binary: str, profile: str, url: str) -> subprocess.Popen:
             "请确认 Edge / Chrome 可正常打开；也可设置 ZJU_BROWSER_BIN 指向浏览器可执行文件。",
             reason="launch_failed",
         ) from exc
+
+
+def _has_live_page_target(cdp: _Cdp) -> Optional[bool]:
+    """Return whether the browser still has an open page tab, or ``None`` if unknown."""
+    try:
+        result = cdp.call("Target.getTargets", timeout=3.0)
+    except LoginError:
+        return None
+    targets = result.get("targetInfos") if isinstance(result, dict) else None
+    if not isinstance(targets, list):
+        return None
+    return any(isinstance(item, dict) and item.get("type") == "page" for item in targets)
 
 
 def _close_browser(cdp: Optional[_Cdp], process: Optional[subprocess.Popen]) -> None:
@@ -867,11 +884,26 @@ def open_login_window(url: str = "", timeout_s: int = 300) -> Dict[str, Any]:
                 }
                 break
             if process is not None and process.poll() is not None:
-                raise LoginError(
-                    "登录窗口已退出，没有检测到完整登录态。",
-                    "请重新调用 zju_login，并完成登录。",
-                    reason="closed",
-                )
+                if cdp is None:
+                    raise LoginError(
+                        "登录窗口已退出，没有检测到完整登录态。",
+                        "请重新调用 zju_login，并完成登录。",
+                        reason="closed",
+                    )
+                try:
+                    has_page = _has_live_page_target(cdp)
+                except (OSError, _WSClosed):
+                    raise LoginError(
+                        "登录窗口已被关闭，没有检测到完整登录态。",
+                        "请重新调用 zju_login，并在新窗口里完成登录后再关闭窗口。",
+                        reason="closed",
+                    )
+                if has_page is False:
+                    raise LoginError(
+                        "登录窗口已退出，没有检测到完整登录态。",
+                        "请重新调用 zju_login，并完成登录。",
+                        reason="closed",
+                    )
             if time.monotonic() >= deadline:
                 raise LoginError(
                     f"等待 {timeout} 秒仍未检测到登录完成。",
