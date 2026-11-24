@@ -63,11 +63,15 @@ from zju_lecture.note_lint import (
 from zju_lecture.paths import (
     artifact_dir,
     describe_attempts,
+    file_uri_to_path,
     is_inside_workspace,
+    mcp_roots,
     note_target,
     primary_workspace,
     require_workspace_path,
     resolve_path,
+    set_mcp_roots,
+    workspace_source,
 )
 from zju_lecture.formatter import (
     build_transcript_views,
@@ -100,7 +104,7 @@ from zju_lecture.study_notes import (
 )
 
 SERVER_NAME = "zju-lecture-mcp"
-SERVER_VERSION = "2.2.13"
+SERVER_VERSION = "2.2.14"
 DEFAULT_TENANT = "112"
 DEFAULT_DOMAIN = "classroom.zju.edu.cn"
 
@@ -255,7 +259,7 @@ def _pdf_mode_text() -> str:
             "zju_write_note 写入后会自动把讲义排成同名 PDF（需要本机 Typst；"
             "ZJU_RENDER_PDF=0 可关闭）；无需再调用别的工具来出 PDF。"
         )
-    return "讲义 PDF 自动排版已关闭（ZJU_RENDER_PDF=0）；需要时在插件设置里打开。"
+    return "讲义 PDF 自动排版已关闭（ZJU_RENDER_PDF=0）；需要时在插件设置或 mcp.json 的 env 中打开。"
 
 
 def server_instructions() -> str:
@@ -295,8 +299,8 @@ def server_instructions() -> str:
     else:
         parts.append(
             "投影抓取已关闭（ZJU_ENABLE_SLIDES=0）：不为投影读取登录态、不下载投影截图，"
-            "zju_fetch_slides 不在工具列表里。需要时在 dsh 插件设置里打开"
-            "「启用 PPT 投影抓取」（enableSlides），或设置 ZJU_ENABLE_SLIDES=1 后重启。"
+            "zju_fetch_slides 不在工具列表里。需要时在插件设置中打开"
+            "「启用 PPT 投影抓取」（enableSlides），或在 mcp.json 的 env 中设置 ZJU_ENABLE_SLIDES=1 后重启。"
         )
     if study_notes_enabled():
         parts.append(
@@ -1249,6 +1253,18 @@ def _login_status_text() -> List[str]:
     return lines
 
 
+def _is_plugin_install_dir(path: str) -> bool:
+    """Return whether ``path`` points at the plugin's own install directory."""
+    if not path:
+        return False
+    try:
+        return os.path.normcase(os.path.realpath(path)) == os.path.normcase(
+            os.path.realpath(CURRENT_DIR)
+        )
+    except OSError:
+        return False
+
+
 def _doctor_report(install: bool, check_login: bool = False) -> str:
     """``zju_doctor``：依赖快照；``install`` 为真时先自举 Typst。
 
@@ -1287,6 +1303,13 @@ def _doctor_report(install: bool, check_login: bool = False) -> str:
         "Typst 包: " + ("已 vendor（填空笔记离线可用）" if info["packages"] else "缺失")
     )
     lines.append(f"汇编缓存: {info['compile_cache'] or '(未指定工作区)'}")
+    ws_source = workspace_source()
+    lines.append(f"工作区: {workspace}（来源 {ws_source or 'unknown'}）")
+    if _is_plugin_install_dir(workspace) and ws_source == "cwd":
+        lines.append(
+            "  提示: 当前工作区落在插件安装目录；若客户端未上报工作区 roots，"
+            "请在 mcp.json 的 env 中设置 ZJU_WORKSPACE 指向你的笔记目录。"
+        )
     lines.append(f"自动安装: {'开' if auto else '关'}（ZJU_TYPST_AUTO_INSTALL）")
     summary = session_summary()
     if summary.get("available"):
@@ -1681,15 +1704,15 @@ def _ensure_tool_enabled(name: str) -> None:
     if name in STUDY_TOOL_NAMES and not study_notes_enabled():
         raise StudyNotesDisabledError(
             "填空笔记未启用（插件设置 enableStudyNotes=false / ZJU_ENABLE_STUDY_NOTES=0）："
-            "本次不注册 zju_build_study_notes。需要时在 dsh 插件设置里打开"
-            "「填空式学习笔记」，或给 MCP server 设置 ZJU_ENABLE_STUDY_NOTES=1 后重启。"
+            "本次不注册 zju_build_study_notes。需要时在插件设置中打开"
+            "「填空式学习笔记」，或在 mcp.json 的 env 中设置 ZJU_ENABLE_STUDY_NOTES=1 后重启。"
         )
     if name in LOGIN_TOOL_NAMES and not login_tools_enabled():
         raise LoginToolsDisabledError(
             "登录辅助工具未启用（插件设置 enableLoginTools=false / ZJU_ENABLE_LOGIN_TOOLS=0）："
             "本次不注册 zju_get_video_url / zju_read_browser_cookie。"
-            "需要时在 dsh 插件设置里打开「登录辅助工具」，"
-            "或给 MCP server 设置 ZJU_ENABLE_LOGIN_TOOLS=1 后重启。"
+            "需要时在插件设置中打开「登录辅助工具」，"
+            "或在 mcp.json 的 env 中设置 ZJU_ENABLE_LOGIN_TOOLS=1 后重启。"
         )
 
 
@@ -1875,8 +1898,8 @@ def _dispatch_tool(name: str, arguments: Dict[str, Any]) -> Any:
             raise SlidesDisabledError(
                 "PPT 投影抓取未启用（ZJU_ENABLE_SLIDES=0）：本进程不为投影读取登录态、"
                 "不下载投影截图。\n"
-                "需要投影截图时：dsh 插件设置里打开「启用 PPT 投影抓取」（enableSlides），"
-                "或给 MCP server 设置环境变量 ZJU_ENABLE_SLIDES=1 后重启；"
+                "需要投影截图时：在插件设置中打开「启用 PPT 投影抓取」（enableSlides），"
+                "或在 mcp.json 的 env 中设置 ZJU_ENABLE_SLIDES=1 后重启；"
                 "不需要时直接继续用 zju_fetch_transcript 的字幕生成讲义即可。"
             )
         # Imported lazily so a transcript-only process never loads the
@@ -2237,6 +2260,11 @@ def _dispatch_tool(name: str, arguments: Dict[str, Any]) -> Any:
         image_line = _note_image_report(fixed_text, target)
         if image_line:
             header.append(image_line)
+        if _is_plugin_install_dir(primary_workspace()) and workspace_source() == "cwd":
+            header.append(
+                "工作区提示: 当前未设置 ZJU_WORKSPACE 且客户端未上报工作区 roots，"
+                "讲义已写入插件目录；建议在 mcp.json 的 env 中配置 ZJU_WORKSPACE 指向笔记目录。"
+            )
         if not note_name:
             header.append(
                 "提示: 本次用的是回退文件名。建议下次传 name=知识总结-<上课日期>-<课程简称>-<本节主题>，"
@@ -2325,8 +2353,59 @@ def _tool_error(message: str) -> Dict[str, Any]:
     return {"content": [{"type": "text", "text": REDACTOR.redact(message)}], "isError": True}
 
 
+_CLIENT_SUPPORTS_ROOTS: bool = False
+_PENDING_ROOTS_IDS: set = set()
+_ROOTS_REQ_SEQ: int = 0
+_OUTBOUND_QUEUE: List[Dict[str, Any]] = []
+
+
+def _enqueue_roots_request() -> None:
+    """Queue a server-to-client ``roots/list`` JSON-RPC request."""
+    global _ROOTS_REQ_SEQ
+    _ROOTS_REQ_SEQ += 1
+    req_id = f"zju-roots-{_ROOTS_REQ_SEQ}"
+    _PENDING_ROOTS_IDS.add(req_id)
+    _OUTBOUND_QUEUE.append({"jsonrpc": "2.0", "id": req_id, "method": "roots/list"})
+
+
+def drain_outbound_requests() -> List[Dict[str, Any]]:
+    """Pop and return queued server-to-client JSON-RPC requests."""
+    queued = list(_OUTBOUND_QUEUE)
+    _OUTBOUND_QUEUE.clear()
+    return queued
+
+
+def _handle_roots_response(message: Any) -> bool:
+    """Consume a client response to one of our ``roots/list`` requests."""
+    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+        return False
+    if "method" in message:
+        return False
+    req_id = message.get("id")
+    if req_id not in _PENDING_ROOTS_IDS:
+        return False
+    _PENDING_ROOTS_IDS.discard(req_id)
+    if "error" in message:
+        _log(f"roots/list failed: {message.get('error')}")
+        return True
+    result = message.get("result")
+    if isinstance(result, dict) and isinstance(result.get("roots"), list):
+        parsed_dirs: List[str] = []
+        for item in result["roots"]:
+            if not isinstance(item, dict):
+                continue
+            local_dir = file_uri_to_path(str(item.get("uri") or ""))
+            if local_dir:
+                parsed_dirs.append(local_dir)
+        set_mcp_roots(parsed_dirs)
+    return True
+
+
 def handle_request(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Handle one JSON-RPC request. Returns None for notifications."""
+    global _CLIENT_SUPPORTS_ROOTS
+    if _handle_roots_response(message):
+        return None
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
 
@@ -2337,9 +2416,13 @@ def handle_request(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
     if not has_id:
         # Notification: acknowledged silently, never answered.
+        if method in ("notifications/initialized", "notifications/roots/list_changed") and _CLIENT_SUPPORTS_ROOTS:
+            _enqueue_roots_request()
         return None
 
     if method == "initialize":
+        caps = params.get("capabilities") if isinstance(params, dict) else None
+        _CLIENT_SUPPORTS_ROOTS = isinstance(caps, dict) and isinstance(caps.get("roots"), dict)
         return {
             "jsonrpc": "2.0",
             "id": req_id,
@@ -2441,6 +2524,10 @@ def main() -> None:
             }
         if response is not None:
             payload = REDACTOR.redact(json.dumps(response, ensure_ascii=False))
+            sys.stdout.write(payload + "\n")
+            sys.stdout.flush()
+        for outbound in drain_outbound_requests():
+            payload = REDACTOR.redact(json.dumps(outbound, ensure_ascii=False))
             sys.stdout.write(payload + "\n")
             sys.stdout.flush()
 

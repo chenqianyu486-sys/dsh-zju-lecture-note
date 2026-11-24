@@ -19,8 +19,9 @@ Resolution order (first hit wins, duplicates removed):
 1. the path exactly as given — absolute paths always mean exactly one place;
 2. ``ZJU_WORKSPACE`` — the session workspace, injected by the dsh plugin
    (see ``lib/bridge.js``) and settable by any host that knows better;
-3. ``PWD`` — the directory the parent shell reported (POSIX convention);
-4. the server's own working directory.
+3. MCP client ``roots`` — workspace URIs pushed via ``roots/list``;
+4. ``PWD`` — the directory the parent shell reported (POSIX convention);
+5. the server's own working directory.
 
 Every resolver also returns the list of candidates it tried, so the caller can
 say ``找不到讲义文件: 知识总结.md（已尝试: ...）`` instead of a bare "not found".
@@ -33,6 +34,7 @@ file is opened or created, and note writing refuses to leave the workspace.
 import os
 import re
 from typing import Iterable, List, Optional, Sequence, Tuple
+from urllib.parse import unquote, urlparse
 
 from .security import LocalFileError, guard_local_file
 
@@ -54,6 +56,9 @@ _SLUG_LIMIT = 24
 #: Hard cap on an agent-authored note file name (whole stem, no extension).
 _NAME_LIMIT = 80
 
+#: Workspace directories reported by an MCP client via ``roots/list``.
+_MCP_ROOTS: List[str] = []
+
 
 def _normalize_directory(value: Optional[str]) -> Optional[str]:
     """Return ``value`` as an existing absolute directory, else ``None``."""
@@ -66,6 +71,46 @@ def _normalize_directory(value: Optional[str]) -> Optional[str]:
     return expanded if os.path.isdir(expanded) else None
 
 
+def file_uri_to_path(uri: str) -> Optional[str]:
+    """Convert a local ``file://`` URI to an existing normalized directory."""
+    raw = str(uri or "").strip()
+    if not raw:
+        return None
+    parsed = urlparse(raw)
+    if parsed.scheme.lower() != "file":
+        return None
+    if parsed.netloc and parsed.netloc.lower() != "localhost":
+        return None
+    path = unquote(parsed.path or "")
+    if os.name == "nt":
+        if re.match(r"^/[A-Za-z]:", path):
+            path = path[1:]
+        path = path.replace("/", os.sep)
+    return _normalize_directory(path)
+
+
+def set_mcp_roots(roots: Iterable[str]) -> List[str]:
+    """Record workspace directories reported by an MCP client via ``roots/list``."""
+    cleaned: List[str] = []
+    seen = set()
+    for item in roots:
+        normalized = _normalize_directory(item)
+        if not normalized:
+            continue
+        key = os.path.normcase(normalized)
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(normalized)
+    _MCP_ROOTS[:] = cleaned
+    return list(_MCP_ROOTS)
+
+
+def mcp_roots() -> List[str]:
+    """Return the active MCP client workspace roots."""
+    return list(_MCP_ROOTS)
+
+
 def _current_directory() -> Optional[str]:
     """``os.getcwd()`` that survives a deleted working directory."""
     try:
@@ -74,15 +119,22 @@ def _current_directory() -> Optional[str]:
         return None
 
 
+def _iter_workspace_candidates() -> List[Tuple[str, Optional[str]]]:
+    candidates: List[Tuple[str, Optional[str]]] = [
+        ("env", os.environ.get(WORKSPACE_ENV)),
+    ]
+    for item in _MCP_ROOTS:
+        candidates.append(("mcp_roots", item))
+    candidates.append(("pwd", os.environ.get(PWD_ENV)))
+    candidates.append(("cwd", _current_directory()))
+    return candidates
+
+
 def workspace_roots() -> List[str]:
     """Directories a relative path may be resolved against, in priority order."""
     roots: List[str] = []
     seen = set()
-    for value in (
-        os.environ.get(WORKSPACE_ENV),
-        os.environ.get(PWD_ENV),
-        _current_directory(),
-    ):
+    for _source, value in _iter_workspace_candidates():
         normalized = _normalize_directory(value)
         if not normalized:
             continue
@@ -92,6 +144,14 @@ def workspace_roots() -> List[str]:
         seen.add(key)
         roots.append(normalized)
     return roots
+
+
+def workspace_source() -> str:
+    """Return the source of :func:`primary_workspace` (``env``/``mcp_roots``/``pwd``/``cwd``)."""
+    for source, value in _iter_workspace_candidates():
+        if _normalize_directory(value):
+            return source
+    return ""
 
 
 def primary_workspace() -> str:
