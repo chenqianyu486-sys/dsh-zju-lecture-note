@@ -211,7 +211,7 @@ class TestPluginWiring(unittest.TestCase):
         self.assertEqual(env["ZJU_EMBED_SLIDES"], "0")
         self.assertEqual(env["ZJU_ENABLE_STUDY_NOTES"], "0")
         self.assertEqual(env["ZJU_ENABLE_LOGIN_TOOLS"], "0")
-        self.assertEqual(env["ZJU_RENDER_PDF"], "0")
+        self.assertEqual(env["ZJU_RENDER_PDF"], "1")
 
     def test_core_skill_is_transcript_only_and_slides_are_appended(self):
         core = read_text("skills", "zju-lecture-summarizer", "SKILL.md")

@@ -13,7 +13,7 @@
         "ZJU_EMBED_SLIDES": "0",
         "ZJU_ENABLE_STUDY_NOTES": "0",
         "ZJU_ENABLE_LOGIN_TOOLS": "0",
-        "ZJU_RENDER_PDF": "0",
+        "ZJU_RENDER_PDF": "1",
         "ZJU_TYPST_AUTO_INSTALL": "1"
       }
     }
