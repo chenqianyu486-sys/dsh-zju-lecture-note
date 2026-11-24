@@ -72,12 +72,12 @@ dsh plugin --profile desktop add github:chenqianyu486-sys/dsh-zju-lecture-note
 把客户端的插件目录指向仓库根（或解包后的 npm 包目录），Skill 与 MCP Server 会被自动发现，
 不用手工拼配置。依赖只有 PATH 上的 `node` 与 Python 3.9+。
 
-- **输出路径**：通用客户端按标准以插件根为工作目录，相对文件名会写进安装目录。请给绝对输出路径，
-  或在根 `mcp.json` 的 `env` 里加 `ZJU_WORKSPACE` 指向你的工作目录。dsh 原生入口不受影响，
-  它按会话工作区传 `ZJU_WORKSPACE`。
-- **可选模块**：投影截图、填空笔记、登录辅助工具与自动 PDF 默认关闭，改根 `mcp.json` 的 `env` 开启
-  （`ZJU_ENABLE_SLIDES` / `ZJU_ENABLE_STUDY_NOTES` / `ZJU_ENABLE_LOGIN_TOOLS` / `ZJU_RENDER_PDF`）。
-  字幕鉴权与 `zju_login` 不受这些开关影响。
+- **输出路径**：支持 MCP `roots` 的客户端会自动对齐当前工作区；未上报 `roots` 的客户端请在根
+  `mcp.json` 的 `env` 里设置 `ZJU_WORKSPACE` 指向笔记目录（工作区边界会拒绝目录外的绝对路径，
+  未设置时输出会落进安装目录）。dsh 原生入口不受影响，它按会话工作区传 `ZJU_WORKSPACE`。
+- **可选模块**：自动排版 PDF 默认开启（`ZJU_RENDER_PDF=1`），投影截图、填空笔记与登录辅助默认关闭，
+  改根 `mcp.json` 的 `env` 按需开关（`ZJU_ENABLE_SLIDES` / `ZJU_ENABLE_STUDY_NOTES` /
+  `ZJU_ENABLE_LOGIN_TOOLS` / `ZJU_RENDER_PDF`）。字幕鉴权与 `zju_login` 不受最后一个开关影响。
 - **只认裸 MCP 的宿主**：直接抄根 `mcp.json` 的 `mcpServers` 段，把 `./server.mjs` 换成绝对路径即可：
 
 ```json

@@ -28,7 +28,7 @@ description: 打开浙大智云课堂的独立登录窗口并保存本机登录�
   无图形界面的服务器改用 `ZJU_COOKIE_FILE`（高级兜底）。
 - `devtools_blocked` / `launch_failed`：安全软件或企业策略拦截了本机调试端口。
   重试一次；仍失败改用 `ZJU_COOKIE_FILE`。
-- `timeout` / `closed`：用户没有在时限内完成登录，或提前关了窗口；重试一次即可。
+- `timeout` / `closed`：用户没有在时限内完成登录，或提前关了窗口；重试一次即可。若宿主处于沙箱/隔离桌面导致弹窗不可见，可在本地终端运行 `python -m zju_lecture.cli login "<链接>"` 完成登录。
 - `save_failed`：本次会话可用，但重启后要重新登录。检查用户目录写权限，或改用 `ZJU_COOKIE_FILE`。
 - `bad_url`：只接受 `https://*.zju.edu.cn` 的课堂链接。
 

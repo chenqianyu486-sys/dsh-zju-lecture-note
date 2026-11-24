@@ -128,12 +128,14 @@ dsh-zju-lecture-note/
 （Python 3.9+，`pypdf` 仅 PDF 课件需要）。`tools/build_plugin.py` 产出的 `dist/*.zip` 是历史
 打包脚本的 staged 产物，只含它自己的清单，根 `plugin.json` / `mcp.json` 不会混进去。
 
-**通用入口的工作目录**：Agent Plugins 1.0 规定 `cwd` 省略时客户端**必须**以插件根为子进程工作目录，
-而 `zju_lecture/paths.py` 的解析顺序是 绝对路径 → `ZJU_WORKSPACE` → `PWD` → cwd，所以相对输出路径
-会落进安装目录。根 `mcp.json` 不写死 `ZJU_WORKSPACE`（用户工作区无法静态预知），由用户给绝对路径
-或自行补 env；dsh 链路不受影响，bridge 按会话工作区传 `ZJU_WORKSPACE` 与 cwd。根 `mcp.json` 也不用
-`${PLUGIN_ROOT}` / `${PLUGIN_DATA}` 占位符——部分客户端不展开它们，`./server.mjs` 配合默认 cwd
-才是跨客户端写法。
+**通用入口的工作目录与默认开关**：Agent Plugins 1.0 规定 `cwd` 省略时客户端**必须**以插件根为子进程工作目录，
+而 `zju_lecture/paths.py` 的解析顺序是 `ZJU_WORKSPACE` → MCP 客户端 `roots/list` → `PWD` → `cwd`：
+支持 MCP `roots` 的客户端会在握手后自动对齐当前工作区，未上报 `roots` 的客户端需在根 `mcp.json`
+的 `env` 中配置 `ZJU_WORKSPACE`（工作区边界会拒绝目录外的绝对路径，未设置时将落进安装目录，
+`zju_doctor` 与 `zju_write_note` 会主动提示）；dsh 链路不受影响，bridge 按会话工作区传
+`ZJU_WORKSPACE` 与 cwd。根 `mcp.json` 默认开启自动排版 PDF（`ZJU_RENDER_PDF=1`），其余可选模块
+保持 `0`，且不用 `${PLUGIN_ROOT}` / `${PLUGIN_DATA}` 占位符——部分客户端不展开它们，`./server.mjs`
+配合默认 cwd 才是跨客户端写法。
 
 **清单 schema 是封闭的**：`plugin.schema.json` 与 `mcp.schema.json` 都是 `additionalProperties: false`。
 根 `plugin.json` 只有 `$schema` / `name` 必填，`author` 必须是对象、`repository` 必须是字符串，

@@ -147,7 +147,7 @@ description: 整理浙江大学智云课堂（classroom.zju.edu.cn）与互动�
    不自行拼 URL 或换主机。仍报 401/403 时调用一次 `zju_login(url=<这节课的链接>)`：
    先告诉用户「会弹出一个独立的登录窗口，请在窗口里正常登录；成功后窗口会自动关闭」；
    登录成功后重试字幕**一次**；`zju_login` 最多调用两次，仍失败就停止、按返回诊断给结论。
-   返回 `no_browser` / `devtools_blocked` 时按提示改用 `ZJU_COOKIE_FILE` 兜底（仅无图形界面 / 无 Edge 的高级环境），不要反复弹窗。
+   返回 `no_browser` / `devtools_blocked` 时按提示改用 `ZJU_COOKIE_FILE` 兜底（仅无图形界面 / 无 Edge 的高级环境），不要反复弹窗；若宿主处于沙箱/隔离桌面导致弹窗不可见，可在本地终端运行 `python -m zju_lecture.cli login "<链接>"` 完成登录（登录态加密保存后工具自动复用），不要索要 Cookie 或绕过沙箱。
 3. **视图与游标**：默认 `view_format="per_minute"`（行首 `[时:分]`）；只关心某段传 `start_minute` / `end_minute`；
    长课改 `chunked`（约 11k 字符 / 块）逐块总结再合并；不要为秒级时间戳重抓整节课
    （仅用户明确要逐句核对且确有争议时用 `per_segment` 重抓指定区间）。`max_chars` 默认 60000；
@@ -163,12 +163,13 @@ description: 整理浙江大学智云课堂（classroom.zju.edu.cn）与互动�
 
 - **默认按「复习版」交付**：一次做完例题拆解 + 文末自测题；只有用户明确「只要速记 / 只要 Markdown」才省略。
   `enableStudyNotes` 开启时写完讲义再出填空版（底稿挖空用 `mode=patch` 一次写回，不要一处一处改）。
-- **dsh 的 `run_code` 每次都是独立进程**：把 Markdown 构造与 `zju_write_note` 调用放在**同一个**程序里，
-  写入工具返回的检查报告就是校验结果；不要 A 程序生成、B 程序重发全文。
-- **长篇优先 `content_file`**：先 `write` 草稿到 `.zju-lecture/drafts/知识总结-<日期>-<课程>-<主题>.md`，
+- **dsh 的 `run_code` 每次都是独立进程**：在 `run_code` 宿主中把 Markdown 构造与 `zju_write_note`
+  调用放在**同一个**程序里，写入工具返回的检查报告就是校验结果；不要 A 程序生成、B 程序重发全文。
+  具备原生写文件工具的宿主可直接写草稿到 `.zju-lecture/drafts/...` 后走下面的 `content_file`。
+- **长篇优先 `content_file`**：先写草稿到 `.zju-lecture/drafts/知识总结-<日期>-<课程>-<主题>.md`，
   再 `zju_write_note(sub_id=..., content_file="<草稿路径>", name="...")`；`content` 与 `content_file` 二选一；
-  草稿名以 `知识总结-` 开头且不传 `name` 时沿用草稿名。必须在 `String.raw` 里构造时：反斜杠写 `@@`、
-  反引号写 `@BT@`、`${` 写 `@D{`，写入前统一替换，不要留裸反引号。
+  草稿名以 `知识总结-` 开头且不传 `name` 时沿用草稿名。仅在使用 `run_code` 的 `String.raw` 构造时需把
+  反斜杠写 `@@`、反引号写 `@BT@`、`${` 写 `@D{` 并在写入前统一替换；直接写文件时用标准 Markdown / LaTeX 即可。
 - **文件名由你起**：`知识总结-<上课日期 YYYY-MM-DD>-<课程简称>-<本节主题>.md`
   （如 `知识总结-2026-10-28-复变函数-保角映射与拉普拉斯变换.md`），主题写具体、不要「第 7 章」「上」这类含糊词。
   日期优先级：用户明确给出 > 课件首页 / 回放页面 > 课堂口述；拿不到就省略日期段，不要用今天的日期顶替。
