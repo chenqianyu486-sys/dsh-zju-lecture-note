@@ -1,5 +1,31 @@
 # 更新日志
 
+## 2.2.14 — 2026-11-24
+
+### Agent Plugins 1.0 与通用宿主支持
+
+- **MCP `roots/list` 工作区同步**：`mcp_server.py` 支持接收 client `capabilities.roots` 并在
+  `notifications/initialized` / `notifications/roots/list_changed` 后请求 `roots/list`；
+  `zju_lecture/paths.py` 新增 `ZJU_WORKSPACE` → MCP `roots` → `PWD` → `cwd` 解析优先级
+  （dsh `bridge.js` 仍由 `ZJU_WORKSPACE` 独占优先，工作区写盘边界不变）。
+- **安装目录落盘提醒**：`zju_doctor` 输出当前工作区与来源；当未配置 `ZJU_WORKSPACE`、未上报
+  `roots` 且回退到插件安装目录时，`zju_doctor` 与 `zju_write_note` 会给出可操作提示。
+- **默认开启自动 PDF**：根 `mcp.json` 与 `zju-lecture.mcp.json` 将 `ZJU_RENDER_PDF` 默认值调整为 `"1"`
+  （与 `ZJU_TYPST_AUTO_INSTALL=1` 对齐），投影截图 / 填空笔记 / 登录辅助仍保持 opt-in 默认 `"0"`。
+- **宿主中立提示与 Skill 补全**：`mcp_server.py` 的运行时提示与门控报错改为兼顾插件设置与
+  `mcp.json` 环境变量；主 Skill、`SLIDES.md`、`-help` 与 `-login` 补充原生写文件、直接读图（禁 OCR）
+  与沙箱桌面下使用 `python -m zju_lecture.cli login` 兜底的说明；同步修正 `README.md` 与
+  `docs/technical.md` 的工作区边界描述。
+
+### 登录与讲义渲染
+
+- **修复 `zju_login` Windows 窗口误杀与隐藏继承**：`_launch_browser()` 在 Windows 下显式传递
+  `STARTUPINFO(SW_SHOWNORMAL)` 覆盖 `windowsHide: true` 继承；`open_login_window()` 在 launcher
+  进程提前退出交接时，若存活 CDP 的 `Target.getTargets` 仍有页面标签则继续轮询，不再秒报 `closed`。
+- **补全 `\xrightarrow` / `\xleftarrow` 映射**：`study_notes.latex_to_typst()` 支持带可选上下标的
+  `\xrightarrow` 与 `\xleftarrow`（转写为幂等的 `attach(stretch(→/←), ...)`），`note_lint`
+  同步识别，避免概率论等课程因未映射 `\xrightarrow` 跳过整份 PDF。
+
 ## 2.2.13 — 2026-11-22
 
 ### 讲义渲染
