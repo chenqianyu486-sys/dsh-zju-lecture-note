@@ -250,7 +250,7 @@ divider.stroke = 0.4pt
 | 装置 | 内边距（左/右/上/下） | 左竖线 | 上下外距 | 底色 | 实现位置 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 定理/定义/例框 `knot` | 12 / 11 / 8 / 8pt | 2.2pt | 10pt | 强调色 9% 混纸白 | 阅读版 `knot`；填空版 vendored `theorems.typ` |
-| 直觉块 `note` | 11 / 6 / 2 / 3pt | 2pt | 8pt | 无（蓝左竖线轻块；有紧随列表时首行蓝字引导，单句加「直觉」标签） | 阅读版 `note`；填空版 vendored `lib.typ` |
+| 直觉块 `note` | 11 / 6 / 2 / 3pt | 2pt | 8pt | 无（`muted` 灰左竖线轻块；有紧随列表时首行灰字引导，单句加「直觉」标签） | 阅读版 `note`；填空版 vendored `lib.typ` |
 | 练习块 `yourturn` | 11 / 10 / 7 / 8pt | 2pt | 9pt | `eg` 9% | 同上 |
 | 证明段 `proof` | — | — | 上 6pt / 下 8pt | — | 阅读版 `proof`；填空版 vendored `theorems.typ` |
 | 书写位 `workspace` | — | — | 3 行，行距 9pt | 0.3pt `hairline` | 阅读版 / 填空版 |

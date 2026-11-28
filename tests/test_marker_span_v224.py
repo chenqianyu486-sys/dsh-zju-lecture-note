@@ -858,6 +858,7 @@ class TestIntuitionAttachedListAndSchemeC(unittest.TestCase):
             note_def = text[text.index("#let note("):text.index("#let ", text.index("#let note(") + 5)]
             self.assertNotIn("fill: tint(", note_def, path)
             self.assertIn("2pt +", note_def, path)
+            self.assertIn("muted", note_def, path)
             self.assertIn("lead: none", note_def, path)
 
 

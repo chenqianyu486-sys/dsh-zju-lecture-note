@@ -18,7 +18,7 @@
   let p = active.get()
   block(
     width: 100%, breakable: true,
-    stroke: (left: 2pt + p.thm), above: 8pt, below: 8pt,
+    stroke: (left: 2pt + p.muted), above: 8pt, below: 8pt,
     inset: (left: 11pt, right: 6pt, top: 2pt, bottom: 3pt),
   )[
     #set align(left)
@@ -26,11 +26,11 @@
     #set list(indent: 1.0em, spacing: 0.45em)
     #set enum(indent: 1.0em, spacing: 0.45em)
     #if lead != none {
-      text(weight: "bold", fill: p.thm)[#lead]
+      text(weight: "bold", fill: p.muted)[#lead]
       v(0.3em)
       body
     } else {
-      text(weight: "bold", fill: p.thm)[直觉]
+      text(weight: "bold", fill: p.muted)[直觉]
       h(0.45em)
       body
     }
