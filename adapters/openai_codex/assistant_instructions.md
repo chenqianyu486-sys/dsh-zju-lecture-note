@@ -8,7 +8,7 @@ When provided with a classroom URL or replay ID:
 5. Write the Markdown lecture note with `zju_write_note` (`sub_id` + course `slug`). It names the file `知识总结-<sub_id>-<slug>.md`, refuses to overwrite an existing note unless `overwrite=true`, and returns the render-lint report. The note must follow this structure:
    - Part 1: Quick Overview Table & Top 3-5 Conclusions
    - Part 2: Section-by-section breakdown (precise definitions, step-by-step proofs with numeric examples, practice problems with traps, and professor's verbal emphasis points marked with timestamps)
-   - Part 3: Formulas & Algorithm checklist (strictly format equations with LaTeX `\frac{a}{b}`, specify time/space complexities)
+   - Part 3: Core Formulas checklist (strictly format equations with LaTeX `\frac{a}{b}`; include algorithm steps and time/space complexities only when the lecture actually covers computer-science algorithms — never force algorithm boxes or complexity labels onto non-algorithmic courses like calculus or probability)
    - Part 4: Exam & Homework updates
    - Part 5: Top 5-10 High-probability exam predictions with rationales
 
