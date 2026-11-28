@@ -3,15 +3,21 @@
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 
 由 [`nzw806/zju-lecture-summerizer-`](https://github.com/nzw806/zju-lecture-summerizer-) 改编的 DeepSeek Harness 原生插件，提供开箱即用的体验。
-面向 **DeepSeek Harness（dsh）**，以及任何兼容 **Agent Plugins 1.0** 的通用 agent 客户端。
+面向 **DeepSeek Harness（dsh）**，以及任何兼容 mcp 及 skill 的 agent 客户端。
+
 <img width="2288" height="916" alt="image" src="https://github.com/user-attachments/assets/a7c62c79-bb7a-4770-9893-859f75692059" />
 
 ## 开始使用
 
+> 向 agent 发送以下提示词即可开始使用。
+> ```text
+> 帮我给你安装插件 https://github.com/chenqianyu486-sys/dsh-zju-lecture-note ，并在安装完成后给出使用引导。
+> ```
+
 - 安装 DeepSeek Harness。
 - 进入插件 → 添加插件，填入 npm 包名 `dsh-zju-lecture-note` 或仓库链接 https://github.com/chenqianyu486-sys/dsh-zju-lecture-note 。
 - 安装并启用插件。
-- 首次使用**不需要配置 Cookie**：字幕被拒时，Agent 会调用 `zju_login` 打开独立登录窗口；你在窗口里正常登录，成功后窗口自动关闭并按系统能力保存登录态。也可主动输入 `/zju-lecture-summarizer-login`。
+- 首次使用**不需要配置 Cookie**：字幕被拒时，Agent 会调用 `zju_login` 打开独立登录窗口；你在窗口里正常登录，成功后窗口自动关闭并按系统能力保存登录态。
 - 新会话输入 `/zju-lecture-summarizer` 总结课程；`/zju-lecture-summarizer-login` 管理登录；`/zju-lecture-summarizer-help` 排查 401/403 与依赖问题。例：
 ```text
 /zju-lecture-summarizer 帮我总结课程内容 https://classroom.zju.edu.cn/livingroom?course_id=87517&sub_id=1988617&tenant_code=112
@@ -66,7 +72,7 @@ dsh plugin --profile desktop add github:chenqianyu486-sys/dsh-zju-lecture-note
 
 > 帮我把这节课整理成讲义：https://classroom.zju.edu.cn/livingroom?course_id=58133&sub_id=123456
 
-### 2. Agent Plugins 1.0（通用 agent 客户端）
+### 2. 支持 Agent Plugins 1.0 的通用 agent 客户端
 
 仓库根本身就是一个合法的 Agent Plugins 1.0 包：根 `plugin.json` + 根 `mcp.json` + `skills/`。
 把客户端的插件目录指向仓库根（或解包后的 npm 包目录），Skill 与 MCP Server 会被自动发现，
