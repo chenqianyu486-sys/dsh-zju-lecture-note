@@ -57,6 +57,9 @@ __all__ = [
     "split_quote_alert",
     "collect_note_extra",
     "collect_practice_extra",
+    "is_overview_section",
+    "parse_timeline_list",
+    "parse_timeline_table",
 ]
 
 
@@ -101,8 +104,8 @@ TYPST_HELPERS = frozenset({
     "accent", "mark-key", "warn", "aside", "divider", "note", "definition",
     "theorem", "lemma", "proposition", "corollary", "example", "proof",
     "yourturn", "recall", "sidenote", "trigger", "remark", "TODO", "workspace",
-    "label-it", "cover", "scholia", "use-palette", "fillin", "text", "emph",
-    "strong", "box", "block", "table", "figure", "heading", "list",
+    "label-it", "cover", "scholia", "use-palette", "fillin", "timeline",
+    "text", "emph", "strong", "box", "block", "table", "figure", "heading", "list",
 })
 
 #: 标题与正文之间的分隔符（长破折号优先，其次是两侧带空格的短横线）。
@@ -2270,6 +2273,307 @@ def join_cjk_lines(lines: Sequence[str]) -> str:
     return joined
 
 
+# ------------------------------------------------------------------ 速览时间线
+
+
+_OVERVIEW_SECTION_RE = re.compile(
+    r"(?:速览|时间线|脉络|课程大纲|课堂节奏|概览|timeline|overview)",
+    re.IGNORECASE,
+)
+_TS_ATOM_RE = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?")
+_TIMELINE_RANGE_HEAD_RE = re.compile(
+    r"^(?P<raw>"
+    r"(?:`\[\s*\d{1,2}:\d{2}(?::\d{2})?\s*[–—~-]\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]`)"
+    r"|(?:`\s*\d{1,2}:\d{2}(?::\d{2})?\s*[–—~-]\s*\d{1,2}:\d{2}(?::\d{2})?\s*`)"
+    r"|(?:\[\s*\d{1,2}:\d{2}(?::\d{2})?\s*[–—~-]\s*\d{1,2}:\d{2}(?::\d{2})?\s*\])"
+    r"|(?:\d{1,2}:\d{2}(?::\d{2})?\s*[–—~-]\s*\d{1,2}:\d{2}(?::\d{2})?)"
+    r"|(?:`?\[?\d{1,2}:\d{2}(?::\d{2})?\]?`?\s*[–—~-]\s*`?\[?\d{1,2}:\d{2}(?::\d{2})?\]?`?)"
+    r")(?:\s*[:：](?!\d)\s*(?P<rest_colon>.*)|\s+(?P<rest_space>.*)|\s*$)"
+)
+_TIMELINE_SINGLE_HEAD_RE = re.compile(
+    r"^(?P<raw>"
+    r"(?:`\[\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]`)"
+    r"|(?:\[\s*\d{1,2}:\d{2}(?::\d{2})?\s*\])"
+    r"|(?:`\s*\d{1,2}:\d{2}(?::\d{2})?\s*`)"
+    r"|(?:\d{1,2}:\d{2}(?::\d{2})?)"
+    r")(?:\s*[:：](?!\d)\s*(?P<rest_colon>.*)|\s+(?P<rest_space>.*)|\s*$)"
+)
+_TIMELINE_CELL_RANGE_RE = re.compile(
+    r"^`?\[?\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]?`?\s*[–—~-]\s*`?\[?\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]?`?$"
+)
+_TIMELINE_CELL_SINGLE_RE = re.compile(r"^`?\[?\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]?`?$")
+_TIMELINE_HDR_TIME_RE = re.compile(
+    r"^(?:时间段|时间|时刻|时长|视频时间|time|timestamp)$", re.IGNORECASE
+)
+_TIMELINE_HDR_TITLE_RE = re.compile(
+    r"^(?:知识板块|板块|模块|主题|章节|知识点|内容|核心主题|topic|section|module)$",
+    re.IGNORECASE,
+)
+_TIMELINE_HDR_BODY_RE = re.compile(
+    r"^(?:一句话要点|要点|摘要|核心内容|核心要点|简介|说明|概述|summary|notes?)$",
+    re.IGNORECASE,
+)
+_TIMELINE_BOLD_HEAD_RE = re.compile(r"^\*\*([^*\n]+?)\*\*\s*(.*)$")
+
+
+def is_overview_section(section_name: str) -> bool:
+    """当前小节标题是否属于「课堂速览 / 时间线」类节。"""
+    return bool(section_name and _OVERVIEW_SECTION_RE.search(section_name))
+
+
+def _normalize_timeline_time(raw: str) -> str:
+    """把各类时间戳写法归一化为 ``00:00–00:15`` 或 ``00:15``。"""
+    parts = _TS_ATOM_RE.findall(raw or "")
+    if len(parts) >= 2:
+        return f"{parts[0]}–{parts[1]}"
+    if len(parts) == 1:
+        return parts[0]
+    return raw.strip("`[] ")
+
+
+def _strip_outer_bold(text: str) -> str:
+    stripped = text.strip()
+    if stripped.startswith("**") and stripped.endswith("**") and len(stripped) > 4:
+        inner = stripped[2:-2]
+        if "**" not in inner:
+            return inner.strip()
+    return stripped
+
+
+def _split_timeline_title_summary(rest: str) -> Tuple[str, str]:
+    """从时间线首行剩余部分拆出 ``(板块标题, 同行摘要)``。"""
+    text = rest.strip()
+    if not text:
+        return "", ""
+    bold = _TIMELINE_BOLD_HEAD_RE.match(text)
+    if bold:
+        title = bold.group(1).strip()
+        tail = bold.group(2).strip()
+        tail = re.sub(r"^(?:——|—|–|-|：|:|｜|\|)\s*", "", tail)
+        return title, tail.strip()
+    for sep in ("——", "：", ":", " — ", " – ", " - ", "｜", "|"):
+        if sep in text:
+            head, tail = text.split(sep, 1)
+            head = head.strip()
+            if head and len(head) <= 40 and not any(ch in head for ch in "。！？"):
+                return _strip_outer_bold(head), tail.strip()
+    return _strip_outer_bold(text), ""
+
+
+def _match_timeline_line(
+    raw_line: str, allow_single_ts: bool = False
+) -> Optional[Tuple[str, str]]:
+    """若 ``raw_line`` 是顶层无序列表的时间线节点开头，返回 ``(time_norm, rest)``。"""
+    if raw_line.startswith((" ", "\t")):
+        return None
+    bullet = _BULLET_RE.match(raw_line)
+    if not bullet:
+        return None
+    body = bullet.group(2).strip()
+    match = _TIMELINE_RANGE_HEAD_RE.match(body)
+    if not match and allow_single_ts:
+        match = _TIMELINE_SINGLE_HEAD_RE.match(body)
+    if not match:
+        return None
+    rest = match.group("rest_colon")
+    if rest is None:
+        rest = match.group("rest_space") or ""
+    rest = rest.strip()
+    if not rest:
+        return None
+    return _normalize_timeline_time(match.group("raw")), rest
+
+
+def _collect_timeline_item_summary(
+    lines: Sequence[str],
+    cursor: int,
+    code_lines: Sequence[bool],
+    inline_summary: str,
+) -> Tuple[str, int]:
+    """收集单个时间线节点紧随其后的缩进要点 / 续行，返回 ``(summary, next_index)``。"""
+    total = len(lines)
+    chunks: List[str] = []
+    plain_buf: List[str] = []
+    if inline_summary:
+        plain_buf.append(inline_summary)
+
+    def flush_plain() -> None:
+        if plain_buf:
+            joined = join_cjk_lines(plain_buf)
+            plain_buf.clear()
+            if joined:
+                chunks.append(joined)
+
+    while cursor < total:
+        raw = lines[cursor]
+        stripped = raw.strip()
+        if not stripped:
+            break
+        if code_lines[cursor]:
+            break
+        # 顶层新列表项直接结束当前节点的续行收集
+        if not raw.startswith((" ", "\t")) and _is_list_line(raw):
+            break
+        if block_boundary(stripped) or _is_extra_nonprose_boundary(stripped):
+            break
+        if raw.startswith((" ", "\t")):
+            sub_bullet = _BULLET_RE.match(raw)
+            sub_ol = _OL_RE.match(raw)
+            if sub_bullet:
+                flush_plain()
+                chunks.append("- " + sub_bullet.group(2).strip())
+                cursor += 1
+                continue
+            if sub_ol:
+                flush_plain()
+                chunks.append(stripped)
+                cursor += 1
+                continue
+            plain_buf.append(stripped)
+            cursor += 1
+            continue
+        # 非缩进懒续行
+        plain_buf.append(stripped)
+        cursor += 1
+
+    flush_plain()
+    return "\n".join(chunks), cursor
+
+
+def parse_timeline_list(
+    lines: Sequence[str],
+    start: int,
+    allow_single_ts: bool = False,
+) -> Tuple[List[Tuple[str, str, str]], int]:
+    """尝试从 ``start`` 行解析连续的速览时间线列表（≥ 2 条才命中）。
+
+    返回 ``([(time_label, title, summary), ...], next_index)``；未命中时返回 ``([], start)``。
+    """
+    total = len(lines)
+    if start < 0 or start >= total:
+        return [], start
+    code_lines = list(fenced_line_flags(lines))
+    if code_lines[start]:
+        return [], start
+
+    items: List[Tuple[str, str, str]] = []
+    cursor = start
+    last_consumed = start
+
+    while cursor < total:
+        if code_lines[cursor]:
+            break
+        matched = _match_timeline_line(lines[cursor], allow_single_ts=allow_single_ts)
+        if not matched:
+            break
+        time_label, rest = matched
+        title, inline_summary = _split_timeline_title_summary(rest)
+        if not title:
+            break
+        summary, next_idx = _collect_timeline_item_summary(
+            lines, cursor + 1, code_lines, inline_summary
+        )
+        items.append((time_label, title, summary))
+        last_consumed = next_idx
+
+        # 项间允许存在空行；只有下一个非空行仍是时间线项才继续吸收。
+        probe = next_idx
+        while probe < total and not lines[probe].strip():
+            probe += 1
+        if (
+            probe < total
+            and not code_lines[probe]
+            and _match_timeline_line(lines[probe], allow_single_ts=allow_single_ts)
+        ):
+            cursor = probe
+            continue
+        break
+
+    if len(items) < 2:
+        return [], start
+    return items, last_consumed
+
+
+def _split_gfm_row(row: str) -> List[str]:
+    body = row.strip()
+    if body.startswith("|"):
+        body = body[1:]
+    if body.endswith("|") and not body.endswith("\\|"):
+        body = body[:-1]
+    cells = re.split(r"(?<!\\)\|", body)
+    return [cell.strip().replace("\\|", "|") for cell in cells]
+
+
+def _clean_header_token(cell: str) -> str:
+    return cell.strip().strip("*_`[]()（） ").strip()
+
+
+def parse_timeline_table(rows: Sequence[str]) -> List[Tuple[str, str, str]]:
+    """把既有 3 列速览表格（``时间段 | 知识板块 | 一句话要点``）识别为时间线。
+
+    仅当表头三列分别匹配时间/板块/要点、且 ≥ 2 行数据第 1 列均为合法时间戳时命中，
+    普通数据表格原样保持 ``#table``。
+    """
+    if len(rows) < 4 or not _TABLE_SEP_RE.match(rows[1]):
+        return []
+    header = _split_gfm_row(rows[0])
+    if len(header) != 3:
+        return []
+    h0 = _clean_header_token(header[0])
+    h1 = _clean_header_token(header[1])
+    h2 = _clean_header_token(header[2])
+    if not (
+        _TIMELINE_HDR_TIME_RE.match(h0)
+        and _TIMELINE_HDR_TITLE_RE.match(h1)
+        and _TIMELINE_HDR_BODY_RE.match(h2)
+    ):
+        return []
+
+    items: List[Tuple[str, str, str]] = []
+    for raw_row in rows[2:]:
+        if _TABLE_SEP_RE.match(raw_row):
+            continue
+        cells = _split_gfm_row(raw_row)
+        if len(cells) != 3:
+            return []
+        t_cell = cells[0].strip()
+        if not (
+            _TIMELINE_CELL_RANGE_RE.match(t_cell)
+            or _TIMELINE_CELL_SINGLE_RE.match(t_cell)
+        ):
+            return []
+        title = _strip_outer_bold(cells[1])
+        summary = cells[2].strip()
+        if not title:
+            return []
+        items.append((_normalize_timeline_time(t_cell), title, summary))
+
+    return items if len(items) >= 2 else []
+
+
+def _render_timeline(
+    items: Sequence[Tuple[str, str, str]],
+    known_labels: Sequence[str],
+) -> str:
+    """把解析出的时间线节点渲染成 Typst ``#timeline(...)`` 调用。"""
+    entries: List[str] = []
+    for time_label, title, summary in items:
+        title_typst = escape_typst(title, known_labels)
+        if summary:
+            body_lines = [
+                escape_typst(part, known_labels)
+                for part in summary.split("\n")
+                if part.strip()
+            ]
+            body_typst = "[" + " \\\n".join(body_lines) + "]" if body_lines else "none"
+        else:
+            body_typst = "none"
+        entries.append(
+            f"  (time: {typst_string(time_label)}, title: [{title_typst}], body: {body_typst}),"
+        )
+    return "#timeline(\n" + "\n".join(entries) + "\n)"
+
+
 
 def _convert_draft_math(text: str) -> Tuple[str, List[str]]:
     """把底稿里残留的 LaTeX 数学改写成 Typst 数学。
@@ -2683,15 +2987,29 @@ def render_typst(
             _count("divider")
             continue
 
-        # GFM 表格 → Typst `table`。底稿里保持 `| a | b |` 这种人人能读的写法，
-        # 转换只发生在这一步（`build_draft` 不再产出 `#table(…)`）。
+        # GFM 表格 → Typst `table`（速览三列表自动升级为 `#timeline`）。
         if _TABLE_ROW_RE.match(raw_line):
             rows = [raw_line]
             while cursor < len(input_lines) and _TABLE_ROW_RE.match(input_lines[cursor]):
                 rows.append(input_lines[cursor])
                 cursor += 1
-            lines_out.extend(_convert_table(rows, warnings))
-            _count("table")
+            timeline_items = parse_timeline_table(rows)
+            if timeline_items:
+                lines_out.append(_render_timeline(timeline_items, known_labels))
+                _count("timeline")
+            else:
+                lines_out.extend(_convert_table(rows, warnings))
+                _count("table")
+            continue
+
+        # 速览时间线列表（`[00:00–00:15]` + 板块标题 + 摘要）
+        timeline_items, next_cursor = parse_timeline_list(
+            input_lines, cursor - 1, allow_single_ts=is_overview_section(section)
+        )
+        if timeline_items:
+            lines_out.append(_render_timeline(timeline_items, known_labels))
+            _count("timeline")
+            cursor = next_cursor
             continue
 
         # 无序列表：`-` / `*` / `+` 在 Typst 里统一是 `-`。

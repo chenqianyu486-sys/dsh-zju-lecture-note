@@ -28,6 +28,7 @@ from zju_lecture import handout, study_notes  # noqa: E402
 
 SPEC = os.path.join(ROOT, "skills", "scholia-notes", "references", "typography-spec.md")
 HANDOUT_TYP = os.path.join(ROOT, "zju_lecture", "handout_prelude.typ")
+FILLIN_PRELUDE = os.path.join(ROOT, "zju_lecture", "prelude.typ")
 VENDORED_LIB = os.path.join(
     ROOT, "zju_lecture", "typst-packages", "preview", "scholia", "0.1.0", "src", "lib.typ"
 )
@@ -155,6 +156,7 @@ def handout_params():
     h1 = slice_between(text, "heading.where(level: 1)", "heading.where(level: 2)")
     h2 = slice_between(text, "heading.where(level: 2)", "heading.where(level: 3)")
     h3 = slice_between(text, "heading.where(level: 3)", "#let _knot-color")
+    timeline = slice_between(text, "#let timeline(", "// ── 6. 行内强调与辅助 ──")
     divider = text[text.index("#let divider"):]
     right = one(r"margin: \(left: [\d.]+cm, right: ([\d.]+cm)", page).rstrip("cm")
     width = one(r"let note-width = ([\d.]+cm)", text).rstrip("cm")
@@ -212,6 +214,27 @@ def handout_params():
         "fillin.stroke": one(r"stroke: \(bottom: ([\d.]+pt)", fillin),
         "divider.space": one(r"#let divider = block\(width: 100%, above: ([\d.]+em)", divider),
         "divider.stroke": one(r"#line\(length: 100%, stroke: ([\d.]+pt)", divider),
+        "timeline.dot-r": one(r"let dot-r = ([\d.]+pt)", timeline),
+        "timeline.line": one(r"let line-w = ([\d.]+pt)", timeline),
+        "timeline.gap": one(r"let item-gap = ([\d.]+pt)", timeline),
+        "timeline.title-gap": one(r"below: if has-body \{ ([\d.]+pt) \}", timeline),
+        "timeline.time-size": one(r"text\(font: fonts\.mono, size: ([\d.]+em)", timeline),
+        "timeline.title-size": one(r"text\(font: fonts\.heading, size: ([\d.]+em)", timeline),
+        "timeline.body-size": one(r"text\(size: ([\d.]+em), fill: body-fill\)\[#item\.body\]", timeline),
+    }
+
+
+def prelude_params():
+    text = read(FILLIN_PRELUDE)
+    timeline = slice_between(text, "#let timeline(", "// ── 6. 封面包装 ──")
+    return {
+        "timeline.dot-r": one(r"let dot-r = ([\d.]+pt)", timeline),
+        "timeline.line": one(r"let line-w = ([\d.]+pt)", timeline),
+        "timeline.gap": one(r"let item-gap = ([\d.]+pt)", timeline),
+        "timeline.title-gap": one(r"below: if has-body \{ ([\d.]+pt) \}", timeline),
+        "timeline.time-size": one(r"text\(font: default-fonts\.mono, size: ([\d.]+em)", timeline),
+        "timeline.title-size": one(r"text\(font: default-fonts\.heading, size: ([\d.]+em)", timeline),
+        "timeline.body-size": one(r"text\(size: ([\d.]+em), fill: body-fill\)\[#item\.body\]", timeline),
     }
 
 
@@ -278,6 +301,10 @@ class TestSpecMatchesImplementation(unittest.TestCase):
 
     def test_vendored_scholia_matches_spec(self):
         for key, value in vendored_params().items():
+            self.assert_matches(key, value)
+
+    def test_fillin_prelude_matches_spec(self):
+        for key, value in prelude_params().items():
             self.assert_matches(key, value)
 
     def test_python_constants_match_spec(self):

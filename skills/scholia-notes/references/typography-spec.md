@@ -75,6 +75,13 @@ fillin.height = 0.9em
 fillin.stroke = 0.6pt
 divider.space = 0.6em
 divider.stroke = 0.4pt
+timeline.dot-r = 2.6pt
+timeline.line = 1.3pt
+timeline.gap = 20pt
+timeline.title-gap = 11pt
+timeline.time-size = 0.72em
+timeline.title-size = 1.04em
+timeline.body-size = 0.92em
 -->
 
 > 上面 `typography-params` 注释块是给测试解析的机器可读副本；正文里的表格与它
@@ -257,6 +264,7 @@ divider.stroke = 0.4pt
 | 填空线 `fillin` | — | — | — | 宽 2.2cm、高 0.9em、底线 0.6pt `fillin` | `prelude.typ` / 阅读版模板 |
 | 分隔线 `divider` | — | — | 上下 0.6em | 0.4pt `hairline` | 同上 |
 | 边注 `sidenote` | — | — | — | 0.82em、行距 0.5em、段距 0.4em、宽 2.6cm | 阅读版 `sidenote`；填空版 vendored `lib.typ` + marginalia |
+| 时间线 `timeline` | 内左 15pt（轴线 x=4pt） | 1.3pt 圆点虚线（`0pt, 3.6pt`）+ 空心圆 `dot-r=2.6pt` | 标题下 `11pt`、节点间 `20pt`、上下 8/12pt | 无底色；时间段 `0.72em` `mono` `muted`；板块名 `1.04em` 加粗（中文 `0.32pt` 描边）；要点 `0.92em` 柔和炭灰（65% `ink` + 35% `muted`） | 阅读版 `handout_prelude.typ`；填空版 `prelude.typ` |
 
 - 框的**逐节预算**与「方框 : 正文」比值见 [`format-spec.md`](format-spec.md) §2.2–2.3。
 - 练习块里不再画短填空线；正文里的 `____` 仍画成灰色填空线。

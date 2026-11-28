@@ -51,8 +51,11 @@ from .study_notes import (
     collect_note_extra,
     collect_practice_extra,
     find_typst,
+    is_overview_section,
     latex_to_typst,
     pad_inline_math,
+    parse_timeline_list,
+    parse_timeline_table,
     split_quote_alert,
     split_quote_items,
     split_question_number,
@@ -614,6 +617,42 @@ def _table_block(
     lines.append('  table.hline(stroke: 1pt + rgb("' + rule + '")),')
     lines.append(")")
     return "\n".join(lines)
+
+
+def _timeline_block(
+    items: Sequence[Tuple[str, str, str]],
+    warnings: List[str],
+    image_resolver,
+    refs: Optional[Dict[str, str]] = None,
+) -> str:
+    """速览时间线：左侧竖轴与空心节点 + 等宽时间戳 + 粗体板块 + 一句话要点。"""
+    entries: List[str] = []
+    for time_label, title, summary in items:
+        title_typst = _render_inline(title, warnings, image_resolver, refs=refs)
+        if summary:
+            parts = [part.strip() for part in summary.split("\n") if part.strip()]
+            if parts:
+                body_typst = (
+                    "["
+                    + _render_rich_text(
+                        _HARD_BREAK.join(parts), warnings, image_resolver, refs=refs
+                    )
+                    + "]"
+                )
+            else:
+                body_typst = "none"
+        else:
+            body_typst = "none"
+        entries.append(
+            "  (time: "
+            + _json_string(time_label)
+            + ", title: ["
+            + title_typst
+            + "], body: "
+            + body_typst
+            + "),"
+        )
+    return "#timeline(\n" + "\n".join(entries) + "\n)"
 
 
 def _quote_block(
@@ -1396,13 +1435,27 @@ def _render_body(
                     break
             # 只有第二行是分隔线时才当表格；否则退化回段落。
             if len(table_rows) >= 2 and _TABLE_SEP_RE.match(table_rows[1]):
-                out.append(_table_block(table_rows, warnings, image_resolver, refs))
-                count("table")
+                timeline_items = parse_timeline_table(table_rows)
+                if timeline_items:
+                    out.append(_timeline_block(timeline_items, warnings, image_resolver, refs))
+                    count("timeline")
+                else:
+                    out.append(_table_block(table_rows, warnings, image_resolver, refs))
+                    count("table")
             else:
                 out.append(
                     _paragraph(_join_paragraph(table_rows), warnings, image_resolver, refs)
                 )
                 count("paragraph")
+            continue
+
+        timeline_items, next_index = parse_timeline_list(
+            lines, index, allow_single_ts=is_overview_section(section_name)
+        )
+        if timeline_items:
+            out.append(_timeline_block(timeline_items, warnings, image_resolver, refs))
+            count("timeline")
+            index = next_index
             continue
 
         if _LIST_RE.match(raw):

@@ -146,6 +146,96 @@
   )
 }
 
+// ── 5c. 速览时间线：低视觉负担的课堂脉络节点 ──
+#let timeline(..items) = context {
+  let entries = items.pos()
+  if entries.len() == 0 {
+    return
+  }
+  let p = active.get()
+  let rail-x = 4pt
+  let content-left = 15pt
+  let inner-left = content-left - rail-x
+  let dot-r = 2.6pt
+  let halo-r = 4.6pt
+  let dot-y = 5.8pt
+  let item-gap = 20pt
+  let line-w = 1.3pt
+  let body-fill = color.mix((p.ink, 65%), (p.muted, 35%))
+  let axis-stroke = (
+    paint: color.mix((p.muted, 42%), (p.hairline, 58%)),
+    thickness: line-w,
+    cap: "round",
+    dash: (0pt, 3.6pt),
+  )
+
+  block(width: 100%, breakable: true, above: 8pt, below: 12pt, inset: (left: rail-x))[
+    #for (idx, item) in entries.enumerate() {
+      let is-first = idx == 0
+      let is-last = idx == entries.len() - 1
+      let has-body = item.at("body", default: none) != none
+      block(
+        width: 100%,
+        breakable: false,
+        above: 0pt,
+        below: 0pt,
+        inset: (left: inner-left, bottom: if is-last { 0pt } else { item-gap }),
+        stroke: if is-last { none } else { (left: axis-stroke) },
+        {
+          set align(left)
+          if is-first and not is-last {
+            place(
+              top + left,
+              dx: -inner-left - 1.5pt,
+              dy: -0.5pt,
+              rect(width: 3pt, height: dot-y + 0.5pt, fill: p.bg, stroke: none),
+            )
+          } else if is-last and not is-first {
+            place(
+              top + left,
+              dx: -inner-left,
+              dy: 0pt,
+              line(start: (0pt, 0pt), end: (0pt, dot-y), stroke: axis-stroke),
+            )
+          }
+          place(
+            top + left,
+            dx: -inner-left - halo-r,
+            dy: dot-y - halo-r,
+            circle(radius: halo-r, fill: p.bg, stroke: none),
+          )
+          place(
+            top + left,
+            dx: -inner-left - dot-r,
+            dy: dot-y - dot-r,
+            circle(radius: dot-r, fill: p.bg, stroke: 1.0pt + p.muted),
+          )
+          block(
+            width: 100%,
+            above: 0pt,
+            below: if has-body { 11pt } else { 0pt },
+            {
+              set par(leading: 0.65em, spacing: 0.4em)
+              text(font: default-fonts.mono, size: 0.72em, fill: p.muted)[#("[" + item.time + "]")]
+              h(0.55em)
+              {
+                show regex("[\u{2e80}-\u{9fff}\u{f900}-\u{faff}]"): set text(stroke: 0.32pt + p.ink)
+                text(font: default-fonts.heading, size: 1.04em, weight: "bold", fill: p.ink)[#item.title]
+              }
+            },
+          )
+          if has-body {
+            block(width: 100%, above: 0pt, below: 0pt, {
+              set par(leading: 0.65em, spacing: 0.4em)
+              text(size: 0.92em, fill: body-fill)[#item.body]
+            })
+          }
+        },
+      )
+    }
+  ]
+}
+
 // ── 6. 封面包装 ──
 // 调用处只传命名参数（`#scholia-cover(title: "...")`），值由渲染器按
 // Typst 字符串字面量转义；位置参数一旦被注入的引号截断，后面就能接

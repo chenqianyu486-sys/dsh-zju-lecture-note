@@ -36,20 +36,20 @@
     },
     {
       "path": "references/format-spec.md",
-      "sha256": "8b6bf57677faa3cadb3d6c0e155293e61c3a6e549f0bb7992ca0c7c2a0021cce",
-      "size": 19905,
+      "sha256": "2d84fa66762c8d5ec56f1bd663d5c08f2209d11feb6ee1942823802cff7148a5",
+      "size": 20180,
       "mode": "0644"
     },
     {
       "path": "references/mapping.md",
-      "sha256": "75203c161478ef2ee34d844fe2564ab9f0148b0f3e1a8f685b7e5cb2677d8094",
-      "size": 2762,
+      "sha256": "95d7605e83993e9e40f4477a9d0fb238054980ce28352b3aa94edc5d40795f15",
+      "size": 2915,
       "mode": "0644"
     },
     {
       "path": "references/prelude.typ",
-      "sha256": "63ead02c837c11db28cfb4d2ada22554d4cf1b0af4fcfb0c5c42f2847330c8f9",
-      "size": 6985,
+      "sha256": "61f2c9f4baeedfc29f4dc4209bb74d86a08d974ea54bb9ce73cb7427405a83d8",
+      "size": 9846,
       "mode": "0644"
     },
     {
@@ -72,8 +72,8 @@
     },
     {
       "path": "references/typography-spec.md",
-      "sha256": "4dad6f35007ea55794126dde57ae2d2e4ddb8224853d18f856fe44c130e050d1",
-      "size": 19753,
+      "sha256": "f9ff8f88e310e7c72f9174abf843f2fd69bc9c98f2028ccfd556656addb7c23e",
+      "size": 20328,
       "mode": "0644"
     }
   ]

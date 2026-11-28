@@ -306,6 +306,95 @@
 )
 #let recall(body) = sidenote(body, symbol: [?])
 
+// 速览时间线：无底色无外框，左侧细灰轴线 + 空心圆节点，右侧等宽时间段 + 粗体板块 + 一句话要点。
+#let timeline(..items) = {
+  let entries = items.pos()
+  if entries.len() == 0 {
+    return
+  }
+  let rail-x = 4pt
+  let content-left = 15pt
+  let inner-left = content-left - rail-x
+  let dot-r = 2.6pt
+  let halo-r = 4.6pt
+  let dot-y = 5.8pt
+  let item-gap = 20pt
+  let line-w = 1.3pt
+  let body-fill = color.mix((palette.ink, 65%), (palette.muted, 35%))
+  let axis-stroke = (
+    paint: color.mix((palette.muted, 42%), (palette.hairline, 58%)),
+    thickness: line-w,
+    cap: "round",
+    dash: (0pt, 3.6pt),
+  )
+
+  block(width: 100%, breakable: true, above: 8pt, below: 12pt, inset: (left: rail-x))[
+    #for (idx, item) in entries.enumerate() {
+      let is-first = idx == 0
+      let is-last = idx == entries.len() - 1
+      let has-body = item.at("body", default: none) != none
+      block(
+        width: 100%,
+        breakable: false,
+        above: 0pt,
+        below: 0pt,
+        inset: (left: inner-left, bottom: if is-last { 0pt } else { item-gap }),
+        stroke: if is-last { none } else { (left: axis-stroke) },
+        {
+          set align(left)
+          if is-first and not is-last {
+            place(
+              top + left,
+              dx: -inner-left - 1.5pt,
+              dy: -0.5pt,
+              rect(width: 3pt, height: dot-y + 0.5pt, fill: palette.bg, stroke: none),
+            )
+          } else if is-last and not is-first {
+            place(
+              top + left,
+              dx: -inner-left,
+              dy: 0pt,
+              line(start: (0pt, 0pt), end: (0pt, dot-y), stroke: axis-stroke),
+            )
+          }
+          place(
+            top + left,
+            dx: -inner-left - halo-r,
+            dy: dot-y - halo-r,
+            circle(radius: halo-r, fill: palette.bg, stroke: none),
+          )
+          place(
+            top + left,
+            dx: -inner-left - dot-r,
+            dy: dot-y - dot-r,
+            circle(radius: dot-r, fill: palette.bg, stroke: 1.0pt + palette.muted),
+          )
+          block(
+            width: 100%,
+            above: 0pt,
+            below: if has-body { 11pt } else { 0pt },
+            {
+              set par(leading: 0.65em, spacing: 0.4em)
+              text(font: fonts.mono, size: 0.72em, fill: palette.muted)[#("[" + item.time + "]")]
+              h(0.55em)
+              {
+                show regex("[\u{2e80}-\u{9fff}\u{f900}-\u{faff}]"): set text(stroke: 0.32pt + palette.ink)
+                text(font: fonts.heading, size: 1.04em, weight: "bold", fill: palette.ink)[#item.title]
+              }
+            },
+          )
+          if has-body {
+            block(width: 100%, above: 0pt, below: 0pt, {
+              set par(leading: 0.65em, spacing: 0.4em)
+              text(size: 0.92em, fill: body-fill)[#item.body]
+            })
+          }
+        },
+      )
+    }
+  ]
+}
+
 // ── 6. 行内强调与辅助 ──
 #let accent(body) = text(weight: "bold", fill: palette.thm)[#body]
 #let warn(body) = text(weight: "bold", fill: palette.warn)[#body]
