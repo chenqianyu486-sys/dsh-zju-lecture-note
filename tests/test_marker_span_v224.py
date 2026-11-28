@@ -768,6 +768,165 @@ class TestImageEndsSpan(unittest.TestCase):
         self.assertFalse(block_boundary("![x](a.png)", after_marker=True))
         self.assertFalse(block_boundary("有字 ![x](a.png) 也有字"))
         self.assertFalse(block_boundary("![x](a.png \"题注\")", after_marker=True))
+        self.assertTrue(block_boundary("---"))
+        self.assertTrue(block_boundary("<details>"))
+
+
+class TestHrDividerBoundary(unittest.TestCase):
+    """水平分隔线 ``---`` 必须收尾跨段装置并在框外排成 ``#divider``（不能变成框末 ``—``）。"""
+
+    def test_definition_ends_before_hr_in_both_pipelines(self):
+        text = (
+            "## 一节\n\n"
+            "[定义] 总体 ——\n"
+            "1. 有限总体。\n\n"
+            "---\n\n"
+            "## 下一节\n\n"
+            "正文。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            start = typst.index("#definition")
+            divider_at = typst.index("#divider", start)
+            between = typst[start:divider_at]
+            self.assertNotIn("---", between)
+            self.assertIn("]\n", between)
+            self.assertLess(divider_at, typst.index("= 下一节"))
+
+    def test_example_ends_before_hr_in_both_pipelines(self):
+        text = (
+            "## 一节\n\n"
+            "[例] 题面 —— 解。\n\n"
+            "- 易错点。\n\n"
+            "---\n\n"
+            "下一段正文。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            start = typst.index("#example")
+            divider_at = typst.index("#divider", start)
+            between = typst[start:divider_at]
+            self.assertNotIn("---", between)
+            self.assertIn("易错点。", between)
+            self.assertIn("#h(2em)下一段正文。", typst[divider_at:])
+
+
+class TestIntuitionAttachedListAndSchemeC(unittest.TestCase):
+    """``[直觉]`` 收编紧随列表并采用方案 C（去底色 + 2pt 蓝左竖线）。"""
+
+    def test_attached_list_moves_into_note_with_lead(self):
+        text = (
+            "## 一节\n\n"
+            "[直觉] 不等式放大的几何本质 `[00:45]`：\n"
+            "- 第一点；\n"
+            "- 第二点。\n\n"
+            "普通正文段落。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("#note(lead: [不等式放大的几何本质", typst)
+            note_start = typst.index("#note(lead:")
+            next_para = typst.index("#h(2em)普通正文段落。")
+            fragment = typst[note_start:next_para]
+            self.assertIn("- 第一点；", fragment)
+            self.assertIn("- 第二点。", fragment)
+
+    def test_colon_plus_blank_line_also_attaches_list(self):
+        text = (
+            "## 一节\n\n"
+            "[直觉] 要点如下：\n\n"
+            "- 第一点；\n"
+            "- 第二点。\n\n"
+            "普通正文段落。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("#note(lead: [要点如下：])", typst)
+            self.assertIn("#h(2em)普通正文段落。", typst)
+
+    def test_single_sentence_note_keeps_plain_call_and_body_outside(self):
+        text = "## 一节\n\n[直觉] 单句直觉。\n\n普通正文。\n"
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("#note[单句直觉。]", typst)
+            self.assertNotIn("#note(lead:", typst)
+            self.assertIn("#h(2em)普通正文。", typst)
+
+    def test_templates_use_scheme_c_left_bar_without_fill(self):
+        handout_tpl = os.path.join(ROOT, "zju_lecture", "handout_prelude.typ")
+        vendored_lib = os.path.join(
+            ROOT, "zju_lecture", "typst-packages", "preview", "scholia", "0.1.0", "src", "lib.typ"
+        )
+        for path in (handout_tpl, vendored_lib):
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+            note_def = text[text.index("#let note("):text.index("#let ", text.index("#let note(") + 5)]
+            self.assertNotIn("fill: tint(", note_def, path)
+            self.assertIn("2pt +", note_def, path)
+            self.assertIn("lead: none", note_def, path)
+
+
+class TestPracticeStemAbsorption(unittest.TestCase):
+    """``[练习]`` 收编多行题干/公式/子问（至 ``<details>``），避免割裂与误判 ``#selftest``。"""
+
+    def test_practice_stem_with_display_math_before_details(self):
+        text = (
+            "## 自测题\n\n"
+            "[练习] 1. 设随机变量：\n\n"
+            "$$\nY_n = x\n$$\n\n"
+            "试求 $c$。\n\n"
+            "<details>\n<summary>查看答案</summary>\n\n解：$c=1$。\n\n</details>\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertNotIn("#selftest", typst)
+            start = typst.index("#yourturn[")
+            ans = typst.index('#answer("查看答案")[')
+            fragment = typst[start:ans]
+            self.assertIn(r"1\. 设随机变量：", fragment)
+            self.assertIn("$ Y_n = x $", fragment)
+            self.assertIn("试求 $c$。", fragment)
+            self.assertNotIn("+ 设随机变量", fragment)
+            self.assertIn("解：$c=1$。", typst[ans:])
+
+    def test_practice_stem_with_subquestions_before_details(self):
+        text = (
+            "## 自测题\n\n"
+            "[练习] 2. 分别求出：\n"
+            "1. 第一小问；\n"
+            "2. 第二小问。\n\n"
+            "<details>\n<summary>答案</summary>\n\n解。\n\n</details>\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertNotIn("#selftest", typst)
+            start = typst.index("#yourturn[")
+            ans = typst.index('#answer("答案")[')
+            fragment = typst[start:ans]
+            self.assertIn(r"2\. 分别求出：", fragment)
+            self.assertIn("+ 第一小问；", fragment)
+            self.assertIn("+ 第二小问。", fragment)
+
+    def test_practice_without_details_attaches_list_not_prose(self):
+        text = (
+            "## 一节\n\n"
+            "[练习] 思考以下两点：\n"
+            "- 条件 A；\n"
+            "- 条件 B。\n\n"
+            "这一句是普通正文。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            start = typst.index("#yourturn[")
+            body = typst.index("#h(2em)这一句是普通正文。")
+            fragment = typst[start:body]
+            self.assertIn("- 条件 A；", fragment)
+            self.assertIn("- 条件 B。", fragment)
+
+    def test_practice_still_stops_before_unrelated_body_and_later_selftest(self):
+        text = (
+            "## 一节\n\n"
+            "[练习] 题面。\n\n"
+            "中间是普通正文。\n\n"
+            "**1.** 自测题。\n\n"
+            "<details>\n<summary>答案</summary>\n\n解。\n\n</details>\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("#yourturn[题面。", typst)
+            self.assertIn("#h(2em)中间是普通正文。", typst)
+            self.assertIn("#selftest(1)[自测题。]", typst)
 
 
 if __name__ == "__main__":

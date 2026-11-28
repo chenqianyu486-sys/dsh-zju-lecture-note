@@ -55,6 +55,8 @@ __all__ = [
     "latex_to_typst",
     "pad_inline_math",
     "split_quote_alert",
+    "collect_note_extra",
+    "collect_practice_extra",
 ]
 
 
@@ -1598,6 +1600,7 @@ def _render_marker(
         # `sidenote` 的 symbol 必须用圆括号，方括号写法直接报 unexpected argument。
         fragment = f"#sidenote([{content}], symbol: [!])"
     elif call == "yourturn":
+        content = re.sub(r"^(\d+)\.(\s)", r"\1\\.\2", content)
         fragment = f"#yourturn[{content} #workspace(n: 3)]"
     else:
         fragment = f"#{call}[{content}]"
@@ -1636,10 +1639,12 @@ def block_boundary(
     下一段讲解，`[定义]` 后面常跟着推导与结论。旧规则只认标题、已知标记与
     整行粗体，实地讲义里出现过一个定义框吞掉推导、提示块甚至列表的情况。
 
-    这里补五条**结构性**边界，都是「作者显然在开一个新块」的信号：
+    这里补若干**结构性**边界，都是「作者显然在开一个新块」的信号：
 
     * 引用 / 提示块（``>``）—— 独立块，不属于上一个装置；
     * 以 ``⚠`` 开头的提醒段 —— 同样是独立提示，不应该被 qed 或方框包住；
+    * 水平分隔线（``---`` / ``***`` / ``___``）与 ``<details>`` —— 独立结构，
+      不能吞进框末（否则 ``---`` 会被 Typst 排成孤立破折号 ``—``）；
     * 独占一行的图片 —— 图片自带 figure 语义，不属于上一个装置；
       ``after_marker=True`` 时跳过：紧跟标记行的首图是题面截图，留在框内。
       ``proof=True`` 不豁免图片，否则 qed 会落到图后（见 TestQedGeometry）；
@@ -1656,6 +1661,8 @@ def block_boundary(
     if re.match(r"^#{1,6}\s+", stripped):
         return True
     if _is_marker_line(stripped) or _PSEUDO_HEADING_RE.match(stripped):
+        return True
+    if _HR_RE.match(stripped) or _DETAILS_START_RE.match(stripped):
         return True
     if stripped.startswith(">") or stripped.startswith("\u26a0"):
         return True
@@ -1707,6 +1714,242 @@ def _collect_block_lines(
     return body, cursor
 
 
+def _lead_introduces_block(first: str) -> bool:
+    """标记行首句是否以冒号收尾或为空（即明显在引出紧随的列表/公式）。"""
+    text, _label = _split_trailing_label(first)
+    text = text.strip()
+    return not text or text.endswith(("：", ":"))
+
+
+def _is_list_line(line: str) -> bool:
+    return bool(_BULLET_RE.match(line) or _OL_RE.match(line))
+
+
+def _is_extra_nonprose_boundary(stripped: str) -> bool:
+    """会打断列表懒续行或紧随贴靠块的 Markdown 结构开头。"""
+    return bool(
+        stripped.startswith("$$")
+        or _TABLE_ROW_RE.match(stripped)
+        or opening_fence(stripped)
+        or stripped.startswith(">")
+        or _HR_RE.match(stripped)
+        or _DETAILS_START_RE.match(stripped)
+        or _DETAILS_END_RE.match(stripped)
+        or IMAGE_LINE_RE.match(stripped)
+    )
+
+
+def collect_note_extra(
+    lines: Sequence[str],
+    cursor: int,
+    first: str,
+) -> Tuple[List[str], int]:
+    """为 ``[直觉]`` 收集紧随其后的列表（不吞入空行后的普通正文）。
+
+    ``[直觉] 标题：\\n- 要点 1\\n- 要点 2`` 是常见写法；若不收编紧随列表，
+    只有标题行进 ``#note``、下面列表全掉出框外。反过来，单句 ``[直觉] …\\n\\n普通正文``
+    的下一段仍须保留为正文。
+    """
+    total = len(lines)
+    code_lines = list(fenced_line_flags(lines))
+    probe = cursor
+    if _lead_introduces_block(first):
+        while probe < total and not lines[probe].strip():
+            probe += 1
+    if probe >= total or code_lines[probe] or not _is_list_line(lines[probe]):
+        return [], cursor
+
+    extra: List[str] = []
+    idx = probe
+    while idx < total:
+        raw = lines[idx]
+        stripped = raw.strip()
+        if not stripped:
+            nxt = idx + 1
+            while nxt < total and not lines[nxt].strip():
+                nxt += 1
+            if (
+                nxt < total
+                and not code_lines[nxt]
+                and (
+                    _is_list_line(lines[nxt])
+                    or (
+                        lines[nxt].startswith(("  ", "\t"))
+                        and not block_boundary(lines[nxt].strip())
+                    )
+                )
+            ):
+                extra.append(raw)
+                idx += 1
+                continue
+            break
+        if code_lines[idx]:
+            if raw.startswith(("  ", "\t")):
+                extra.append(raw)
+                idx += 1
+                continue
+            break
+        if block_boundary(stripped):
+            break
+        if _is_list_line(raw) or raw.startswith(("  ", "\t")):
+            extra.append(raw)
+            idx += 1
+            continue
+        # 紧邻前一条列表项的非空懒续行（排除公式/表格/代码块等块级开头）
+        if extra and extra[-1].strip() and not _is_extra_nonprose_boundary(stripped):
+            extra.append(raw)
+            idx += 1
+            continue
+        break
+
+    while extra and not extra[-1].strip():
+        extra.pop()
+    return extra, (idx if extra else cursor)
+
+
+def _consume_display_math_span(
+    lines: Sequence[str],
+    idx: int,
+    code_lines: Sequence[bool],
+) -> int:
+    """若 ``lines[idx]`` 是块级公式 ``$$…$$`` 开头，返回其闭合后一行的下标。"""
+    stripped = lines[idx].strip()
+    if not stripped.startswith("$$"):
+        return idx
+    if stripped.count("$$") >= 2:
+        return idx + 1
+    idx += 1
+    total = len(lines)
+    while idx < total:
+        if not code_lines[idx] and "$$" in lines[idx]:
+            return idx + 1
+        idx += 1
+    return idx
+
+
+def collect_practice_extra(
+    lines: Sequence[str],
+    cursor: int,
+    first: str,
+) -> Tuple[List[str], int]:
+    """为 ``[练习]`` 收集题干里的紧随列表、块级公式与收尾提问（至 ``<details>`` 为止）。
+
+    优先向前探测是否存在配套 ``<details>``：只跨过合法题干内容（列表、块级公式、
+    冒号或块后收尾句），不跨过标题、标记、分隔线、``**1.**`` 独立题干或无关正文；
+    找不到配套 ``<details>`` 时退回紧贴模式，只吸收紧随的列表或块级公式，绝不吞掉
+    空行后的普通正文。
+    """
+    total = len(lines)
+    code_lines = list(fenced_line_flags(lines))
+    allows_blank_prose = _lead_introduces_block(first)
+
+    # Pass 1: 沿连续题干结构向后探测配套的 <details>
+    scan = cursor
+    seen_attached = False
+    while scan < total:
+        raw = lines[scan]
+        stripped = raw.strip()
+        if not stripped:
+            scan += 1
+            continue
+        if code_lines[scan]:
+            break
+        if _DETAILS_START_RE.match(stripped):
+            extra = list(lines[cursor:scan])
+            while extra and not extra[0].strip():
+                extra.pop(0)
+            while extra and not extra[-1].strip():
+                extra.pop()
+            if not extra:
+                return [], cursor
+            return extra, scan
+        if block_boundary(stripped) or _QUESTION_NUMBER_RE.match(stripped):
+            break
+        if stripped.startswith("$$"):
+            scan = _consume_display_math_span(lines, scan, code_lines)
+            seen_attached = True
+            continue
+        if _DISPLAY_MATH_RE.match(stripped):
+            scan += 1
+            seen_attached = True
+            continue
+        if _is_list_line(raw):
+            scan += 1
+            seen_attached = True
+            continue
+        if raw.startswith(("  ", "\t")) and seen_attached:
+            scan += 1
+            continue
+        if _is_extra_nonprose_boundary(stripped):
+            break
+        # 普通文本行：在冒号引导、已吸收公式/列表之后，或紧贴上一行（无空行）时可视为题干延续；
+        # 允许作为收尾题干（其后应紧跟公式/列表或 <details>）。
+        has_blank_before = scan > cursor and not lines[scan - 1].strip()
+        if not has_blank_before or allows_blank_prose or seen_attached:
+            scan += 1
+            allows_blank_prose = False
+            continue
+        break
+
+    # Pass 2: 无配套 <details>，只紧贴收集列表与块级公式
+    probe = cursor
+    if _lead_introduces_block(first):
+        while probe < total and not lines[probe].strip():
+            probe += 1
+    if probe >= total or code_lines[probe]:
+        return [], cursor
+
+    extra = []
+    idx = probe
+    in_list = False
+    while idx < total:
+        raw = lines[idx]
+        stripped = raw.strip()
+        if not stripped:
+            nxt = idx + 1
+            while nxt < total and not lines[nxt].strip():
+                nxt += 1
+            if nxt < total and not code_lines[nxt] and (
+                _is_list_line(lines[nxt])
+                or lines[nxt].strip().startswith("$$")
+                or _DISPLAY_MATH_RE.match(lines[nxt].strip())
+                or (in_list and lines[nxt].startswith(("  ", "\t")) and not block_boundary(lines[nxt].strip()))
+            ):
+                extra.append(raw)
+                idx += 1
+                continue
+            break
+        if code_lines[idx] or block_boundary(stripped):
+            break
+        if stripped.startswith("$$"):
+            end_idx = _consume_display_math_span(lines, idx, code_lines)
+            extra.extend(lines[idx:end_idx])
+            idx = end_idx
+            in_list = False
+            continue
+        if _DISPLAY_MATH_RE.match(stripped):
+            extra.append(raw)
+            idx += 1
+            in_list = False
+            continue
+        if _is_list_line(raw) or (in_list and raw.startswith(("  ", "\t"))):
+            extra.append(raw)
+            idx += 1
+            in_list = True
+            continue
+        if in_list and not _is_extra_nonprose_boundary(stripped):
+            extra.append(raw)
+            idx += 1
+            continue
+        break
+
+    while extra and not extra[0].strip():
+        extra.pop(0)
+    while extra and not extra[-1].strip():
+        extra.pop()
+    return extra, (idx if extra else cursor)
+
+
 def _split_trailing_label(text: str) -> Tuple[str, str]:
     match = _LABEL_RE.search(text)
     if not match:
@@ -1750,6 +1993,10 @@ def _render_block_body(
             continue
         if not stripped:
             out.append("")
+            index += 1
+            continue
+        if _HR_RE.match(stripped):
+            out.append("#divider")
             index += 1
             continue
         display = _DISPLAY_MATH_RE.match(stripped)
@@ -1840,6 +2087,10 @@ def _render_block_marker(
                 label = found
             break
 
+    if call == "yourturn":
+        first = _FILLIN_RE.sub(" ", first)
+        extra = [_FILLIN_RE.sub(" ", line) for line in extra]
+
     rest_typst, rest_paragraphs = _render_block_body(extra, known_labels, warnings)
     if shape == "knot":
         title, tag, content = _split_knot_parts(first)
@@ -1858,6 +2109,19 @@ def _render_block_marker(
         content_typst = "\n\n".join(part for part in (head, rest_typst) if part.strip())
         if call == "sidenote":
             fragment = f"#sidenote([{content_typst}], symbol: [!])"
+        elif call == "yourturn":
+            head = re.sub(r"^(\d+)\.(\s)", r"\1\\.\2", head)
+            content_typst = "\n\n".join(part for part in (head, rest_typst) if part.strip())
+            if rest_typst.strip():
+                fragment = f"#yourturn[{content_typst}\n\n#workspace(n: 3)]"
+            else:
+                fragment = f"#yourturn[{content_typst} #workspace(n: 3)]"
+        elif call == "note":
+            lead_typst = escape_typst(first.strip(), known_labels)
+            if lead_typst and rest_typst.strip():
+                fragment = f"#note(lead: [{lead_typst}])[{rest_typst}]"
+            else:
+                fragment = f"#note[{content_typst}]"
         else:
             fragment = f"#{call}[{content_typst}]"
     if label:
@@ -2327,6 +2591,24 @@ def render_typst(
                     name, body, extra, known_labels, warnings
                 )
                 paragraphs += body_paragraphs
+            elif name == "直觉":
+                extra, cursor = collect_note_extra(input_lines, cursor, body)
+                if extra:
+                    fragment, label, body_paragraphs = _render_block_marker(
+                        name, body, extra, known_labels, warnings
+                    )
+                    paragraphs += body_paragraphs
+                else:
+                    fragment, label = _render_marker(name, body, known_labels)
+            elif name == "练习":
+                extra, cursor = collect_practice_extra(input_lines, cursor, body)
+                if extra:
+                    fragment, label, body_paragraphs = _render_block_marker(
+                        name, body, extra, known_labels, warnings
+                    )
+                    paragraphs += body_paragraphs
+                else:
+                    fragment, label = _render_marker(name, body, known_labels)
             else:
                 fragment, label = _render_marker(name, body, known_labels)
             lines_out.append(fragment)

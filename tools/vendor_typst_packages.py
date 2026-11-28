@@ -100,6 +100,43 @@ PATCHES = {
         ),
         (
             "src/lib.typ",
+            """#let note(body) = context {
+  let p = active.get()
+  block(
+    width: 100%, breakable: true, fill: tint(p, p.thm),
+    stroke: (left: 1.6pt + p.thm), above: 8pt, below: 8pt,
+    inset: (left: 11pt, right: 9pt, top: 6pt, bottom: 6pt),
+  )[
+    #set text(font: (..default-fonts.sans, ..default-fonts.cjk), size: 0.92em, fill: p.ink)
+    #body
+  ]
+}""",
+            """#let note(body, lead: none) = context {
+  let p = active.get()
+  block(
+    width: 100%, breakable: true,
+    stroke: (left: 2pt + p.thm), above: 8pt, below: 8pt,
+    inset: (left: 11pt, right: 6pt, top: 2pt, bottom: 3pt),
+  )[
+    #set align(left)
+    #set text(font: (..default-fonts.sans, ..default-fonts.cjk), size: 0.92em, fill: p.ink)
+    #set list(indent: 1.0em, spacing: 0.45em)
+    #set enum(indent: 1.0em, spacing: 0.45em)
+    #if lead != none {
+      text(weight: "bold", fill: p.thm)[#lead]
+      v(0.3em)
+      body
+    } else {
+      text(weight: "bold", fill: p.thm)[直觉]
+      h(0.45em)
+      body
+    }
+  ]
+}""",
+            "直觉块采用去底色蓝左竖线轻块（2pt 左线、可选 lead 引导句与单句「直觉」标签）",
+        ),
+        (
+            "src/lib.typ",
             "set par(leading: 0.5em)",
             "set par(leading: 0.5em, spacing: 0.4em)",
             "边注段距补 0.4em，与阅读版一致",

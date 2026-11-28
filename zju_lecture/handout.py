@@ -48,6 +48,8 @@ from .study_notes import (
     _SUMMARY_LINE_RE,
     _UNKNOWN_MARKER_RE,
     block_boundary,
+    collect_note_extra,
+    collect_practice_extra,
     find_typst,
     latex_to_typst,
     pad_inline_math,
@@ -829,6 +831,8 @@ def _collect_marker_body(
                 not candidate
                 or _HEADING_RE.match(candidate)
                 or _is_marker_start(candidate)
+                or _HR_RE.match(candidate)
+                or candidate.lower().startswith("<details")
                 or candidate.startswith("$$")
                 or _LIST_RE.match(lines[index])
                 or candidate.startswith("|")
@@ -934,6 +938,11 @@ def _render_block_sequence(
             flush()
             index += 1
             continue
+        if _HR_RE.match(stripped):
+            flush()
+            out.append("#divider")
+            index += 1
+            continue
         if stripped.startswith("$$"):
             flush()
             math, index = _read_display_math(lines, index, warnings)
@@ -1008,6 +1017,8 @@ def _render_marker_block(
     warnings: List[str],
     image_resolver,
     refs: Optional[Dict[str, str]] = None,
+    has_attached_extra: bool = False,
+    has_first_line: bool = True,
 ) -> Tuple[str, int]:
     """把一个标记块（标记行 + 后续正文）渲染成对应的 PDF 装置。
 
@@ -1030,10 +1041,55 @@ def _render_marker_block(
             content, warnings, image_resolver, refs
         )
         fragment = "#" + call + "(" + ", ".join(args) + ")[" + content_typst + "]"
+    elif call == "note" and has_attached_extra and has_first_line and body:
+        lead_raw = body[0].strip()
+        extra_lines = body[1:]
+        content_typst, paragraphs = _render_block_sequence(
+            extra_lines, warnings, image_resolver, refs
+        )
+        lead_typst = _render_inline(lead_raw, warnings, image_resolver, refs=refs)
+        if lead_typst and content_typst:
+            fragment = "#note(lead: [" + lead_typst + "])[" + content_typst + "]"
+        else:
+            fragment = "#note[" + (content_typst or lead_typst) + "]"
+    elif call == "yourturn":
+        # 练习块里已经有书写横线，题面里的短填空线一并丢掉（见规范 §2.1）。
+        cleaned_body = [re.sub(r"_{4,}", " ", line) for line in body]
+        if has_attached_extra:
+            first_raw = cleaned_body[0] if (has_first_line and cleaned_body) else ""
+            extra_lines = cleaned_body[1:] if (has_first_line and cleaned_body) else cleaned_body
+            parts: List[str] = []
+            paragraphs = 0
+            if first_raw.strip():
+                first_typst = _render_rich_text(
+                    first_raw.strip(), warnings, image_resolver, refs
+                )
+                first_typst = re.sub(r"^(\d+)\.(\s)", r"\1\\.\2", first_typst)
+                parts.append(first_typst)
+                paragraphs += 1
+            extra_typst, extra_paragraphs = _render_block_sequence(
+                extra_lines, warnings, image_resolver, refs
+            )
+            if extra_typst.strip():
+                parts.append(extra_typst)
+            paragraphs += extra_paragraphs
+            content_typst = "\n\n".join(parts)
+        elif has_first_line and cleaned_body:
+            # 单段练习首句可能以 `1. ` / `2. ` 开头（自测题序号），按普通段落渲染，
+            # 不能被 `_render_block_sequence` 误判成 `+ ` 有序列表项。
+            joined = _join_paragraph(cleaned_body).strip()
+            if joined:
+                content_typst = _render_rich_text(joined, warnings, image_resolver, refs)
+                content_typst = re.sub(r"^(\d+)\.(\s)", r"\1\\.\2", content_typst)
+            else:
+                content_typst = ""
+            paragraphs = 1 if joined else 0
+        else:
+            content_typst, paragraphs = _render_block_sequence(
+                cleaned_body, warnings, image_resolver, refs
+            )
+        fragment = "#yourturn[" + content_typst + "]"
     else:
-        if call == "yourturn":
-            # 练习块里已经有书写横线，题面里的短填空线一并丢掉（见规范 §2.1）。
-            body = [re.sub(r"_{4,}", " ", line) for line in body]
         content_typst, paragraphs = _render_block_sequence(
             body, warnings, image_resolver, refs
         )
@@ -1189,10 +1245,33 @@ def _render_body(
         marker = _MARKER_BLOCK_RE.match(stripped)
         if marker and marker.group(1) in MARKERS:
             name = marker.group(1)
-            body_lines, index = _collect_marker_body(
-                lines, index + 1, marker.group(2), _absorbs_blocks(name),
-                name == "证明", name,
-            )
+            first_text = marker.group(2)
+            has_attached_extra = False
+            if name == "直觉":
+                extra, next_index = collect_note_extra(lines, index + 1, first_text)
+                if extra:
+                    body_lines = ([first_text] if first_text else []) + extra
+                    index = next_index
+                    has_attached_extra = True
+                else:
+                    body_lines, index = _collect_marker_body(
+                        lines, index + 1, first_text, False, False, name,
+                    )
+            elif name == "练习":
+                extra, next_index = collect_practice_extra(lines, index + 1, first_text)
+                if extra:
+                    body_lines = ([first_text] if first_text else []) + extra
+                    index = next_index
+                    has_attached_extra = True
+                else:
+                    body_lines, index = _collect_marker_body(
+                        lines, index + 1, first_text, False, False, name,
+                    )
+            else:
+                body_lines, index = _collect_marker_body(
+                    lines, index + 1, first_text, _absorbs_blocks(name),
+                    name == "证明", name,
+                )
             call, _shape = MARKERS[name]
             number = ""
             if call in _KNOT_CALLS:
@@ -1200,7 +1279,14 @@ def _render_body(
                 number = (str(section) + "." if section else "") + str(counts["knot"])
                 boxes_by_section[section_name] = boxes_by_section.get(section_name, 0) + 1
             fragment, inner_paragraphs = _render_marker_block(
-                name, body_lines, number, warnings, image_resolver, refs
+                name,
+                body_lines,
+                number,
+                warnings,
+                image_resolver,
+                refs,
+                has_attached_extra=has_attached_extra,
+                has_first_line=bool(first_text.strip()),
             )
             out.append(fragment)
             if inner_paragraphs:

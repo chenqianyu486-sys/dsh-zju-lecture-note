@@ -174,20 +174,30 @@
 #let notation(number, body, title: none) = knot("Notation", number, body, title: title, tone: "def")
 #let example(number, body, title: none) = knot("Example", number, body, title: title, tone: "eg")
 
-// 直觉：淡蓝底 + 左侧细竖线，语气是「人话版」。
-// 块内正文**不缩进**（与填空笔记一致）：块本身的左内边距已经把内容与正文分开。
-#let note(body) = block(
+// 直觉：去底色·蓝左竖线轻块，语气是「人话版」。
+// 块内正文**不缩进**（与填空笔记一致）：左竖线与左内边距已经把内容与正文分开。
+// 带紧随列表时通过 lead 传入首行引导语（蓝字加粗）；单句时前面加「直觉」蓝色标签。
+#let note(body, lead: none) = block(
   width: 100%,
   breakable: true,
-  fill: tint(palette.thm),
-  stroke: (left: 1.6pt + palette.thm),
-  inset: (left: 11pt, right: 9pt, top: 6pt, bottom: 6pt),
+  stroke: (left: 2pt + palette.thm),
+  inset: (left: 11pt, right: 6pt, top: 2pt, bottom: 3pt),
   above: 8pt,
   below: 8pt,
   {
     set align(left)
     set text(font: fonts.sans, size: 0.92em, fill: palette.ink)
-    [#body]
+    set list(indent: 1.0em, spacing: 0.45em)
+    set enum(indent: 1.0em, spacing: 0.45em)
+    if lead != none {
+      text(weight: "bold", fill: palette.thm)[#lead]
+      v(0.3em)
+      [#body]
+    } else {
+      text(weight: "bold", fill: palette.thm)[直觉]
+      h(0.45em)
+      [#body]
+    }
   },
 )
 
