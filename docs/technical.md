@@ -99,18 +99,22 @@ dsh-zju-lecture-note/
 读 Edge 数据库是次级路径：ABE 打开后，外部进程连 DPAPI 也解不开 v20 Cookie，退出 Edge 也没用。
 因此本机没有可用登录态、或登录态被服务端判定失效时，走独立登录窗口：
 
-1. `browser_login.py` 用 `--user-data-dir=<用户状态目录>/login-profile` 启动 Edge / Chrome，
-   带 `--remote-debugging-port=0`；端口只绑 `127.0.0.1`，不碰用户日常 Edge。
-2. 浏览器打开用户给的课堂链接（仅 `https://*.zju.edu.cn`）；用户在页面里完成 SSO / 2FA。
-3. 插件每 1.5s 通过 CDP `Storage.getCookies` 读取 Cookie，只保留课堂主机与
+1. `browser_login.py` 在 Windows 下先通过 `GetProcessWindowStation` / `GetThreadDesktop` /
+   `GetUserObjectInformationW` 校验当前进程是否位于可见交互桌面（`WinSta0\Default`）；若处于
+   `exebox-*` 等隔离/非交互桌面，立即拦截并抛出 `LoginError(reason="isolated_desktop")`，避免后台静默拉起不可见浏览器盲等超时。
+2. 校验通过后用 `--user-data-dir=<用户状态目录>/login-profile` 启动 Edge / Chrome，带
+   `--new-window`、`--remote-debugging-port=0` 与 `STARTUPINFO(SW_SHOWNORMAL)`；端口只绑 `127.0.0.1`，不碰用户日常 Edge。
+3. 浏览器打开用户给的课堂链接（仅 `https://*.zju.edu.cn`）；连接 CDP 后调用
+   `Target.activateTarget` 并在窗口处于 `minimized` 时通过 `Browser.setWindowBounds` 恢复为 `normal`，确保登录窗口显式置前；用户在页面里完成 SSO / 2FA。
+4. 插件每 1s 通过 CDP `Storage.getCookies` 读取 Cookie，只保留课堂主机与
    `.zju.edu.cn` 父域（`_token` 所在），排除其他 ZJU 子域与相似域名。
-4. 检测到可解析的 `_token` 后，`save_session()` 只保存 Cookie 头，并且**只交给平台凭据库**：
+5. 检测到可解析的 `_token` 后，`save_session()` 只保存 Cookie 头，并且**只交给平台凭据库**：
    Windows DPAPI（`CryptProtectData`）、macOS 登录钥匙串、Linux Secret Service（`secret-tool`）；
    三者都不可用或 `ZJU_LOGIN_STORAGE=memory` 时只留在进程内存，不写文件。不保存账号密码。
    2.2.7 及更早版本在 POSIX 写下的明文 `session.bin` 会在首次读取时迁移并覆写删除。
-5. 关闭浏览器并删除 `login-profile`（浏览器那份 Cookie 副本），`zju_login` 把 Cookie 放进本进程缓存；
-   Agent 重试字幕一次。
-6. 服务端仍返回 401/403 时，`_forget_cookie("session")` 删除凭据项、旧文件与专用 profile，
+6. 关闭浏览器并删除 `login-profile`（浏览器那份 Cookie 副本），`zju_login` 把 Cookie 放进本进程缓存；
+   Agent 重试字幕或课表请求一次。
+7. 服务端仍返回 401/403 时，`_forget_cookie("session")` 删除凭据项、旧文件与专用 profile，
    下次 `zju_login` 从真正的登录页开始，而不是重放死 Cookie。
 
 `clear=true` 删除登录态与独立浏览器 profile；无图形界面、未安装浏览器或策略禁用远程调试时，
