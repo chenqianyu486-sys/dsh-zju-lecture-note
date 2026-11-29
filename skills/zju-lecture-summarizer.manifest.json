@@ -1,13 +1,13 @@
 {
   "name": "zju-lecture-summarizer",
-  "version": "2.2.15",
-  "contentHash": "sha256:e2adda58cd2ab65d0d5c0a09d7bdc82d8fab849dddab182313af1eaca80b5385",
+  "version": "2.2.16",
+  "contentHash": "sha256:d203a9082b0d29f675de2a9fbc38ff30bdd8a9a2203f052a35f77c7f20ee231a",
   "fileCount": 2,
   "files": [
     {
       "path": "SKILL.md",
-      "sha256": "e2adda58cd2ab65d0d5c0a09d7bdc82d8fab849dddab182313af1eaca80b5385",
-      "size": 16756,
+      "sha256": "d203a9082b0d29f675de2a9fbc38ff30bdd8a9a2203f052a35f77c7f20ee231a",
+      "size": 18029,
       "mode": "0644"
     },
     {

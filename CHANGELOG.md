@@ -1,5 +1,16 @@
 # 更新日志
 
+## 2.2.16 — 2026-11-30
+
+### 个人课程列表查询
+
+- **新增默认开启核心工具 `zju_list_courses`（CLI `courses`）**：支持按最近天数（默认 14 天）或起止日期、课程名与教师过滤查询个人智云课堂正式课表（`get-my-course-month` 主查、单日或 31 天内自动回退 `get-my-course-day`；仅发 `Authorization: Bearer`），返回课程名、课次标题、授课日期与起止时间、教师、`course_id` / `sub_id` 与可直接交给 `zju_fetch_transcript` 的回放链接；默认过滤未来未开课课次。
+- **多节课自然语言总结链路**：收到「总结这两周大学物理的课程内容」等未贴回放链接的请求时，Agent 自动先查 `zju_list_courses` 获取回放链接与授课日期并逐节生成独立讲义（单次自动处理上限 4 节，超出先列清单供用户确认）；同步更新 `lib/index.js`、`lib/client.js`（默认 8 / 全量 12 个工具）、`SKILL.md` 与文档，并补充完整单测与实机验证。
+
+### 登录弹窗显式启动修复
+
+- **隔离桌面检测与窗口前置激活**：`zju_lecture/browser_login.py` 在 Windows 下先校验当前进程是否位于可见交互桌面（`WinSta0\Default`），处于 `exebox-*` 等隔离/非交互桌面时立即拦截并抛出 `LoginError(reason="isolated_desktop")`，避免后台静默拉起不可见浏览器盲等超时；`_launch_browser()` 补全 `--new-window` 参数，连接 CDP 后自动执行 `Target.activateTarget` 并将最小化窗口恢复为 `normal`。同步更新三份 Skill 的失败处置说明与回归测试。
+
 ## 2.2.15 — 2026-11-28
 
 ### 讲义排版与双链路渲染
