@@ -83,8 +83,9 @@ class LoginError(Exception):
     """A login-window failure with one actionable next step.
 
     ``reason`` is machine-readable so the MCP layer can print one conclusion
-    instead of a list of maybes: ``no_browser`` / ``bad_url`` / ``launch_failed``
-    / ``devtools_blocked`` / ``closed`` / ``timeout`` / ``save_failed``.
+    instead of a list of maybes: ``no_browser`` / ``isolated_desktop`` /
+    ``bad_url`` / ``launch_failed`` / ``devtools_blocked`` / ``closed`` /
+    ``timeout`` / ``save_failed``.
     """
 
     def __init__(self, message: str, hint: str = "", reason: str = "unknown"):
@@ -728,10 +729,79 @@ def sanitize_login_url(value: str) -> str:
     return url
 
 
+def _windows_desktop_error() -> Optional[Tuple[str, str, str]]:
+    """Return ``(winsta, desktop, summary)`` when running on a hidden Windows desktop.
+
+    When an Agent shell runs inside a sandboxed/isolated desktop (e.g.
+    ``WinSta0\\exebox-...``) or a non-interactive window station, launching Edge
+    succeeds at the OS level but the window is invisible to the user and blocks
+    until timeout. Detecting that upfront lets the caller fail fast instead of
+    hanging on a hidden browser.
+    """
+    if not IS_WIN:
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+    except Exception:  # noqa: BLE001
+        return None
+
+    uoi_flags = 1
+    uoi_name = 2
+    wsf_visible = 0x1
+
+    class _UserObjectFlags(ctypes.Structure):
+        _fields_ = [
+            ("fInherit", wintypes.BOOL),
+            ("fReserved", wintypes.BOOL),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+    def _query(handle: Any) -> Tuple[str, Optional[int]]:
+        if not handle:
+            return "", None
+        buf = ctypes.create_unicode_buffer(256)
+        needed = wintypes.DWORD()
+        name = (
+            buf.value
+            if user32.GetUserObjectInformationW(
+                handle, uoi_name, buf, ctypes.sizeof(buf), ctypes.byref(needed)
+            )
+            else ""
+        )
+        flags_obj = _UserObjectFlags()
+        flags = (
+            int(flags_obj.dwFlags)
+            if user32.GetUserObjectInformationW(
+                handle, uoi_flags, ctypes.byref(flags_obj), ctypes.sizeof(flags_obj), ctypes.byref(needed)
+            )
+            else None
+        )
+        return str(name or "").strip(), flags
+
+    try:
+        winsta, winsta_flags = _query(user32.GetProcessWindowStation())
+        desk, _desk_flags = _query(user32.GetThreadDesktop(kernel32.GetCurrentThreadId()))
+    except Exception:  # noqa: BLE001
+        return None
+
+    if (winsta and winsta.lower() != "winsta0") or (
+        winsta_flags is not None and (winsta_flags & wsf_visible) == 0
+    ):
+        return winsta, desk, "当前进程未连接到可交互桌面（WinSta0）"
+    if desk and desk.lower() != "default":
+        return winsta, desk, "当前进程运行在隔离桌面，弹窗对用户不可见"
+    return None
+
+
 def _launch_browser(binary: str, profile: str, url: str) -> subprocess.Popen:
     args = [
         binary,
         f"--user-data-dir={profile}",
+        "--new-window",
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-sync",
@@ -772,6 +842,37 @@ def _has_live_page_target(cdp: _Cdp) -> Optional[bool]:
     if not isinstance(targets, list):
         return None
     return any(isinstance(item, dict) and item.get("type") == "page" for item in targets)
+
+
+def _activate_login_window(cdp: _Cdp) -> None:
+    """Best-effort bring the launched browser window into visible foreground."""
+    try:
+        result = cdp.call("Target.getTargets", timeout=3.0)
+        targets = result.get("targetInfos") if isinstance(result, dict) else None
+        if not isinstance(targets, list):
+            return
+        page_id = next(
+            (
+                str(item.get("targetId") or "")
+                for item in targets
+                if isinstance(item, dict) and item.get("type") == "page" and item.get("targetId")
+            ),
+            "",
+        )
+        if not page_id:
+            return
+        cdp.call("Target.activateTarget", {"targetId": page_id}, timeout=3.0)
+        win = cdp.call("Browser.getWindowForTarget", {"targetId": page_id}, timeout=3.0)
+        if isinstance(win, dict) and win.get("windowId") is not None:
+            bounds = win.get("bounds") if isinstance(win.get("bounds"), dict) else {}
+            if bounds.get("windowState") == "minimized":
+                cdp.call(
+                    "Browser.setWindowBounds",
+                    {"windowId": win["windowId"], "bounds": {"windowState": "normal"}},
+                    timeout=3.0,
+                )
+    except Exception:  # noqa: BLE001 - optional CDP UX polish must never block login
+        return
 
 
 def _close_browser(cdp: Optional[_Cdp], process: Optional[subprocess.Popen]) -> None:
@@ -816,6 +917,16 @@ def open_login_window(url: str = "", timeout_s: int = 300) -> Dict[str, Any]:
             reason="no_browser",
         )
 
+    desktop_issue = _windows_desktop_error()
+    if desktop_issue is not None:
+        winsta, desk, summary = desktop_issue
+        raise LoginError(
+            f"{summary}（窗口站: {winsta or '未知'}，桌面: {desk or '未知'}），已阻止在后台隐式启动浏览器。",
+            '请优先调用宿主注册的 `zju_login` 工具打开登录窗口（不要在沙箱/隔离终端里代跑登录命令）；'
+            '若确需命令行登录，请由用户在本地可见终端手动运行 `python -m zju_lecture.cli login "<链接>"`。',
+            reason="isolated_desktop",
+        )
+
     profile = profile_dir()
     try:
         _ensure_private_dir(login_dir())
@@ -850,6 +961,7 @@ def open_login_window(url: str = "", timeout_s: int = 300) -> Dict[str, Any]:
                 "请重试；若仍失败，可能是安全软件或企业策略拦截了本机调试。",
                 reason="devtools_blocked",
             ) from exc
+        _activate_login_window(cdp)
         deadline = time.monotonic() + timeout
         while True:
             try:
