@@ -18,11 +18,14 @@ from .browser_login import (
 )
 from .client import (
     BASE_URL,
+    ClassroomAuthError,
     TranscriptAuthError,
     ZJUAPIError,
+    fetch_my_courses,
     fetch_slides,
     fetch_transcript,
     fetch_video_url,
+    parse_iso_date,
     parse_lecture_url,
 )
 from .cookies import get_edge_cookie
@@ -118,6 +121,17 @@ def main():
     # Command: parse
     p_parse = subparsers.add_parser("parse", help="解析课程回放链接")
     p_parse.add_argument("url", help="回放 URL 或 sub_id")
+
+    # Command: courses
+    p_courses = subparsers.add_parser("courses", help="查询个人智云课堂课程列表（需登录态）")
+    p_courses.add_argument("--days", type=int, default=14, help="查询最近 N 天（默认 14）")
+    p_courses.add_argument("--start", help="起始日期 YYYY-MM-DD")
+    p_courses.add_argument("--end", help="结束日期 YYYY-MM-DD")
+    p_courses.add_argument("--course", default="", help="按课程名关键字筛选")
+    p_courses.add_argument("--teacher", default="", help="按教师姓名筛选")
+    p_courses.add_argument("--upcoming", action="store_true", help="包含尚未开课的未来课次")
+    p_courses.add_argument("--cookie-file", help="从本地文件读取登录态")
+    p_courses.add_argument("--json", action="store_true", help="以 JSON 格式输出")
 
     # Command: fetch
     p_fetch = subparsers.add_parser("fetch", help="抓取课程语音识别字幕（可能需要登录态）")
@@ -224,6 +238,46 @@ def main():
         if args.command == "parse":
             res = parse_lecture_url(args.url)
             print(json.dumps(res, ensure_ascii=False, indent=2))
+
+        elif args.command == "courses":
+            cookie = _load_cookie(cookie_file=args.cookie_file or os.environ.get("ZJU_COOKIE_FILE", ""))
+            if not cookie:
+                raise ZJUAPIError(
+                    "未读取到本机登录态；请先运行 `zju-lecture login` 打开独立登录窗口，"
+                    "或使用 --cookie-file 指定本地 Cookie 文件。"
+                )
+            start_date = parse_iso_date(args.start, "--start") if args.start else None
+            end_date = parse_iso_date(args.end, "--end") if args.end else None
+            try:
+                res = fetch_my_courses(
+                    cookie=cookie,
+                    start_date=start_date,
+                    end_date=end_date,
+                    days=args.days,
+                    course_name=args.course,
+                    teacher=args.teacher,
+                    include_upcoming=args.upcoming,
+                )
+            except ClassroomAuthError as auth_exc:
+                raise ZJUAPIError(
+                    f"个人课表鉴权失败（HTTP {auth_exc.status}），请运行 `zju-lecture login` 重新登录后重试。"
+                ) from auth_exc
+            if args.json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                print(f"个人课程列表 ({res['start_date']} 至 {res['end_date']})，共 {res['total']} 节：")
+                for idx, item in enumerate(res["courses"], start=1):
+                    when = item["date"] or "日期未知"
+                    if item["start_time"] and item["end_time"]:
+                        when = f"{when} {item['start_time']}-{item['end_time']}"
+                    elif item["start_time"]:
+                        when = f"{when} {item['start_time']}"
+                    title = item["course_name"] or "(未命名课程)"
+                    if item["sub_title"]:
+                        title = f"{title} — {item['sub_title']}"
+                    teacher_part = f" | {item['teacher']}" if item["teacher"] else ""
+                    print(f"{idx}. [{when}] {title}{teacher_part}")
+                    print(f"   {item['url']}")
 
         elif args.command == "fetch":
             parsed = parse_lecture_url(args.url)

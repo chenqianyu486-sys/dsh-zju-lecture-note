@@ -5,6 +5,7 @@ interactive-classroom backend (interactivemeta.cmc.zju.edu.cn) APIs.
 Pure Python standard library implementation with zero external dependencies.
 """
 
+import datetime
 import http.client
 import ipaddress
 import json
@@ -20,6 +21,8 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
 from .security import REDACTOR, sanitize_cookie_header
+
+_ZJU_TZ = datetime.timezone(datetime.timedelta(hours=8))
 
 BASE_URL = "https://classroom.zju.edu.cn"
 #: 互动式课堂回放与备用 API 后端；回放链接形如
@@ -406,10 +409,17 @@ class ZJUAPIError(Exception):
     pass
 
 
-class TranscriptAuthError(ZJUAPIError):
-    def __init__(self, status: int):
+class ClassroomAuthError(ZJUAPIError):
+    """Raised when a ZJU Classroom endpoint rejects the current credentials."""
+
+    def __init__(self, status: int, message: str = ""):
         self.status = status
-        super().__init__(f"字幕接口返回 HTTP {status}，当前请求未获访问许可。")
+        super().__init__(message or f"课堂接口返回 HTTP {status}，当前请求未获访问许可。")
+
+
+class TranscriptAuthError(ClassroomAuthError):
+    def __init__(self, status: int):
+        super().__init__(status, f"字幕接口返回 HTTP {status}，当前请求未获访问许可。")
 
 
 def _fragment_query(fragment: str) -> Dict[str, List[str]]:
@@ -1092,3 +1102,483 @@ def fetch_video_url(
     except Exception as error:  # noqa: BLE001 - degradation path, reason is recorded
         _record(diagnostics, "视频直链接口请求失败。" + describe_network_error(error))
         return None
+
+
+# ---------------------------------------------------------------- My courses schedule
+
+_MAX_SCHEDULE_DAYS = 180
+_DAILY_FALLBACK_MAX_SPAN_DAYS = 31
+_DATE_IN_TEXT_RE = re.compile(
+    r"(\d{4})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})日?"
+)
+_DATETIME_IN_TEXT_RE = re.compile(
+    r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?"
+)
+_AUTH_MSG_KEYWORDS = ("token", "登录", "未授权", "过期", "auth", "login", "unauthorized")
+
+
+def build_replay_url(
+    course_id: str,
+    sub_id: str,
+    tenant_code: str = "112",
+) -> str:
+    """Build a standard classroom replay URL usable by ``zju_fetch_transcript``."""
+    cid = str(course_id or "").strip()
+    sid = str(sub_id or "").strip()
+    tenant = str(tenant_code or "112").strip() or "112"
+    params: Dict[str, str] = {}
+    if cid:
+        params["course_id"] = cid
+    if sid:
+        params["sub_id"] = sid
+    params["tenant_code"] = tenant
+    return f"{BASE_URL}/livingroom?{urllib.parse.urlencode(params)}"
+
+
+def parse_iso_date(value: str, field_name: str = "date") -> datetime.date:
+    """Parse a strict ``YYYY-MM-DD`` date string."""
+    text = str(value or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise ValueError(f"{field_name} 日期格式无效（应为 YYYY-MM-DD）: {value}")
+    try:
+        return datetime.date.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(f"{field_name} 日期格式无效（应为 YYYY-MM-DD）: {value}") from exc
+
+
+def _parse_epoch_seconds(value: Any) -> Optional[int]:
+    """Parse an epoch timestamp (s/ms) or ``YYYY-MM-DD HH:MM[:SS]`` into Unix seconds."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        num = int(value)
+        if num <= 0:
+            return None
+        if num >= 10**12:
+            num //= 1000
+        return num
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.isdigit():
+        num = int(text)
+        if num <= 0:
+            return None
+        if num >= 10**12:
+            num //= 1000
+        return num
+    match = _DATETIME_IN_TEXT_RE.search(text)
+    if not match:
+        return None
+    try:
+        dt = datetime.datetime(
+            int(match.group(1)),
+            int(match.group(2)),
+            int(match.group(3)),
+            int(match.group(4)),
+            int(match.group(5)),
+            int(match.group(6) or 0),
+            tzinfo=_ZJU_TZ,
+        )
+    except ValueError:
+        return None
+    return int(dt.timestamp())
+
+
+def _extract_date_from_text(value: Any) -> str:
+    """Extract a validated ``YYYY-MM-DD`` date from a string if present."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    match = _DATE_IN_TEXT_RE.search(text)
+    if not match:
+        return ""
+    try:
+        parsed = datetime.date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    except ValueError:
+        return ""
+    return parsed.isoformat()
+
+
+def normalize_course_session(
+    item: Any,
+    *,
+    fallback_date: str = "",
+    tenant_code: str = "112",
+) -> Optional[Dict[str, Any]]:
+    """Normalise one row from ``get-my-course-month`` / ``get-my-course-day``."""
+    if not isinstance(item, dict):
+        return None
+    sub_id = str(item.get("sub_id") or "").strip()
+    if not sub_id:
+        return None
+
+    course_id = str(_first_not_none(item.get("id"), item.get("course_id"), "")).strip()
+    course_name = _clean_text(
+        item.get("title") or item.get("course_title") or item.get("course_name")
+    )
+    sub_title = _clean_text(item.get("sub_title") or item.get("sub_name"))
+    teacher = _clean_text(
+        item.get("realname") or item.get("lecturer_name") or item.get("teacher_name")
+    )
+    room = _clean_text(item.get("room_name") or item.get("classroom"))
+
+    begin_ts = _parse_epoch_seconds(
+        _first_not_none(
+            item.get("course_begin"),
+            item.get("class_begin"),
+            item.get("start_time"),
+        )
+    )
+    over_ts = _parse_epoch_seconds(
+        _first_not_none(
+            item.get("course_over"),
+            item.get("class_over"),
+            item.get("end_time"),
+        )
+    )
+
+    date_str = ""
+    start_time = ""
+    end_time = ""
+    if begin_ts is not None:
+        begin_dt = datetime.datetime.fromtimestamp(begin_ts, tz=_ZJU_TZ)
+        date_str = begin_dt.strftime("%Y-%m-%d")
+        start_time = begin_dt.strftime("%H:%M")
+    if over_ts is not None:
+        end_dt = datetime.datetime.fromtimestamp(over_ts, tz=_ZJU_TZ)
+        end_time = end_dt.strftime("%H:%M")
+
+    if not date_str:
+        for candidate in (
+            item.get("day"),
+            item.get("date"),
+            item.get("class_date"),
+            fallback_date,
+            sub_title,
+        ):
+            extracted = _extract_date_from_text(candidate)
+            if extracted:
+                date_str = extracted
+                break
+
+    return {
+        "date": date_str,
+        "start_time": start_time,
+        "end_time": end_time,
+        "course_name": course_name,
+        "sub_title": sub_title,
+        "teacher": teacher,
+        "room": room,
+        "course_id": course_id,
+        "sub_id": sub_id,
+        "begin_ts": begin_ts,
+        "url": build_replay_url(course_id, sub_id, tenant_code=tenant_code),
+    }
+
+
+def _extract_schedule_sessions(
+    payload: Dict[str, Any],
+    *,
+    fallback_date: str = "",
+    tenant_code: str = "112",
+) -> List[Dict[str, Any]]:
+    """Flatten ``list`` (array or dict of day buckets) into normalised sessions."""
+    lst = payload.get("list")
+    if not lst:
+        return []
+
+    buckets: List[Tuple[str, Any]] = []
+    if isinstance(lst, dict):
+        for key, value in lst.items():
+            buckets.append((str(key), value))
+    elif isinstance(lst, list):
+        for value in lst:
+            buckets.append(("", value))
+    else:
+        return []
+
+    sessions: List[Dict[str, Any]] = []
+    for key, bucket in buckets:
+        if not isinstance(bucket, dict):
+            continue
+        bucket_date = ""
+        for candidate in (
+            bucket.get("day"),
+            bucket.get("date"),
+            bucket.get("ymd"),
+            bucket.get("date_str"),
+            key,
+            fallback_date,
+        ):
+            extracted = _extract_date_from_text(candidate)
+            if extracted:
+                bucket_date = extracted
+                break
+
+        courses = bucket.get("course")
+        if isinstance(courses, list):
+            for entry in courses:
+                session = normalize_course_session(
+                    entry, fallback_date=bucket_date, tenant_code=tenant_code
+                )
+                if session is not None:
+                    sessions.append(session)
+        elif bucket.get("sub_id") is not None:
+            session = normalize_course_session(
+                bucket, fallback_date=bucket_date, tenant_code=tenant_code
+            )
+            if session is not None:
+                sessions.append(session)
+    return sessions
+
+
+def _month_pairs(start: datetime.date, end: datetime.date) -> List[Tuple[int, int]]:
+    """Return sorted ``(year, month)`` pairs covering ``[start, end]``."""
+    pairs: List[Tuple[int, int]] = []
+    year, month = start.year, start.month
+    while (year, month) <= (end.year, end.month):
+        pairs.append((year, month))
+        if month == 12:
+            year += 1
+            month = 1
+        else:
+            month += 1
+    return pairs
+
+
+def _session_richness(session: Dict[str, Any]) -> Tuple[int, int, int, int]:
+    """Score completeness so deduplication keeps the richest record."""
+    return (
+        1 if session.get("date") else 0,
+        1 if session.get("start_time") else 0,
+        1 if session.get("course_id") else 0,
+        1 if session.get("teacher") else 0,
+    )
+
+
+def fetch_my_courses(
+    *,
+    cookie: str,
+    start_date: Optional[datetime.date] = None,
+    end_date: Optional[datetime.date] = None,
+    days: int = 14,
+    course_name: str = "",
+    teacher: str = "",
+    include_upcoming: bool = False,
+    tenant_code: str = "112",
+    timeout: int = 30,
+    now: Optional[datetime.datetime] = None,
+) -> Dict[str, Any]:
+    """Fetch the user's personal ZJU Classroom timetable for a date range.
+
+    Queries ``classroom.zju.edu.cn/courseapi/v2/course-live/get-my-course-month``
+    (or ``get-my-course-day`` for single-day queries / fallback) using only the
+    ``Authorization: Bearer <token>`` header extracted from ``_token`` (never
+    sending the ``Cookie`` header).
+    """
+    if isinstance(days, bool) or not isinstance(days, int) or not (1 <= days <= _MAX_SCHEDULE_DAYS):
+        raise ValueError(f"days 必须为 1–{_MAX_SCHEDULE_DAYS} 之间的整数")
+
+    if now is None:
+        now_cst = datetime.datetime.now(tz=_ZJU_TZ)
+    elif now.tzinfo is None:
+        now_cst = now.replace(tzinfo=_ZJU_TZ)
+    else:
+        now_cst = now.astimezone(_ZJU_TZ)
+    today = now_cst.date()
+
+    if start_date is None and end_date is None:
+        range_end = today
+        range_start = today - datetime.timedelta(days=days - 1)
+    elif start_date is not None and end_date is None:
+        range_start = start_date
+        if not include_upcoming and start_date <= today:
+            range_end = today
+        else:
+            range_end = start_date + datetime.timedelta(days=days - 1)
+    elif start_date is None and end_date is not None:
+        range_end = end_date
+        range_start = end_date - datetime.timedelta(days=days - 1)
+    else:
+        assert start_date is not None and end_date is not None
+        range_start = start_date
+        range_end = end_date
+
+    if range_start > range_end:
+        raise ValueError("start_date 不能晚于 end_date")
+    if (range_end - range_start).days > _MAX_SCHEDULE_DAYS:
+        raise ValueError(f"查询日期跨度不能超过 {_MAX_SCHEDULE_DAYS} 天")
+
+    cookie = sanitize_cookie_header(cookie)
+    REDACTOR.add_cookie(cookie)
+    token = extract_classroom_token(cookie)
+    if not token:
+        raise ClassroomAuthError(
+            401,
+            "本地登录态缺少可用的 _token，无法查询个人课程列表；请调用 zju_login 重新登录智云课堂。",
+        )
+    REDACTOR.add(token)
+
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Referer": f"{BASE_URL}/",
+        "Authorization": f"Bearer {token}",
+    }
+
+    def _get_json(url: str) -> Dict[str, Any]:
+        try:
+            raw_bytes = _fetch_bytes(url, headers, timeout)
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code in (401, 403):
+                raise ClassroomAuthError(
+                    error.code,
+                    f"个人课表接口返回 HTTP {error.code}，当前登录态无效或已过期。",
+                ) from error
+            raise ZJUAPIError(
+                f"个人课表接口请求失败（HTTP {error.code}）。"
+            ) from error
+        except Exception as error:  # noqa: BLE001
+            raise ZJUAPIError(
+                "个人课表接口请求失败。" + REDACTOR.redact(describe_network_error(error))
+            ) from error
+
+        try:
+            payload = json.loads(raw_bytes.decode("utf-8"))
+        except ValueError as error:
+            raise ZJUAPIError("个人课表接口返回了非 JSON 响应，可能改版了") from error
+
+        if not isinstance(payload, dict):
+            raise ZJUAPIError("个人课表接口返回了非对象 JSON，可能改版了")
+
+        code = payload.get("code")
+        if code not in (0, "0", None):
+            msg = REDACTOR.redact(str(payload.get("msg") or f"未知错误 (code={code})"))
+            lowered = msg.lower()
+            if code in (401, 403, "401", "403") or any(k in lowered for k in _AUTH_MSG_KEYWORDS):
+                raise ClassroomAuthError(401, f"个人课表鉴权失败: {msg}")
+            raise ZJUAPIError(f"个人课表接口返回非零状态码: {msg}")
+        return payload
+
+    def _fetch_daily() -> List[Dict[str, Any]]:
+        daily_sessions: List[Dict[str, Any]] = []
+        cursor = range_start
+        while cursor <= range_end:
+            day_str = cursor.isoformat()
+            query = urllib.parse.urlencode({"day": day_str})
+            url = f"{BASE_URL}/courseapi/v2/course-live/get-my-course-day?{query}"
+            payload = _get_json(url)
+            daily_sessions.extend(
+                _extract_schedule_sessions(
+                    payload, fallback_date=day_str, tenant_code=tenant_code
+                )
+            )
+            cursor += datetime.timedelta(days=1)
+        return daily_sessions
+
+    span_days = (range_end - range_start).days
+    raw_sessions: List[Dict[str, Any]] = []
+    if span_days == 0:
+        raw_sessions = _fetch_daily()
+    else:
+        need_daily_fallback = False
+        month_error: Optional[ZJUAPIError] = None
+        for year, month in _month_pairs(range_start, range_end):
+            query = urllib.parse.urlencode({"month": f"{year:04d}-{month:02d}"})
+            url = f"{BASE_URL}/courseapi/v2/course-live/get-my-course-month?{query}"
+            try:
+                payload = _get_json(url)
+            except ClassroomAuthError:
+                raise
+            except ZJUAPIError as exc:
+                month_error = exc
+                need_daily_fallback = True
+                break
+            raw_sessions.extend(
+                _extract_schedule_sessions(payload, tenant_code=tenant_code)
+            )
+
+        if not need_daily_fallback and raw_sessions and not any(s.get("date") for s in raw_sessions):
+            need_daily_fallback = True
+
+        if need_daily_fallback:
+            if span_days <= _DAILY_FALLBACK_MAX_SPAN_DAYS:
+                raw_sessions = _fetch_daily()
+            elif month_error is not None:
+                raise month_error
+
+    # Deduplicate by (course_id, sub_id), keeping the record with the richest metadata.
+    deduped: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for session in raw_sessions:
+        key = (session["course_id"], session["sub_id"])
+        existing = deduped.get(key)
+        if existing is None or _session_richness(session) > _session_richness(existing):
+            deduped[key] = session
+
+    sessions = list(deduped.values())
+    has_any_date = any(bool(item.get("date")) for item in sessions)
+    start_iso = range_start.isoformat()
+    end_iso = range_end.isoformat()
+    today_iso = today.isoformat()
+    now_ts = int(now_cst.timestamp())
+
+    name_tokens = [tok for tok in course_name.strip().lower().split() if tok]
+    teacher_query = teacher.strip().lower()
+
+    skipped_upcoming = 0
+    filtered: List[Dict[str, Any]] = []
+    for item in sessions:
+        date_val = item.get("date") or ""
+        if date_val:
+            if date_val < start_iso or date_val > end_iso:
+                continue
+        elif has_any_date:
+            continue
+
+        if not include_upcoming:
+            begin_ts = item.get("begin_ts")
+            if (begin_ts is not None and begin_ts > now_ts) or (
+                begin_ts is None and date_val and date_val > today_iso
+            ):
+                skipped_upcoming += 1
+                continue
+
+        if name_tokens:
+            haystack = f"{item.get('course_name', '')} {item.get('sub_title', '')}".lower()
+            if not all(tok in haystack for tok in name_tokens):
+                continue
+
+        if teacher_query:
+            if teacher_query not in (item.get("teacher") or "").lower():
+                continue
+
+        filtered.append({
+            "date": date_val,
+            "start_time": item.get("start_time") or "",
+            "end_time": item.get("end_time") or "",
+            "course_name": item.get("course_name") or "",
+            "sub_title": item.get("sub_title") or "",
+            "teacher": item.get("teacher") or "",
+            "room": item.get("room") or "",
+            "course_id": item.get("course_id") or "",
+            "sub_id": item.get("sub_id") or "",
+            "url": item.get("url") or "",
+        })
+
+    filtered.sort(
+        key=lambda row: (
+            row["date"] or "9999-99-99",
+            row["start_time"] or "99:99",
+            row["course_name"],
+            row["sub_id"],
+        )
+    )
+
+    return {
+        "start_date": start_iso,
+        "end_date": end_iso,
+        "total": len(filtered),
+        "skipped_upcoming": skipped_upcoming,
+        "courses": filtered,
+    }
