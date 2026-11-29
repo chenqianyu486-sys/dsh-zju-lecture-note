@@ -87,9 +87,10 @@ class TestToolDefinitions(unittest.TestCase):
         payload = json.loads(result.stdout.strip())
         self.assertTrue(payload.get("ok"), payload)
         if not payload.get("skipped"):
-            # 每个可选模块都是 opt-in；默认配置注册 5 个字幕核心工具、
+            # 每个可选模块都是 opt-in；默认配置注册 6 个字幕核心工具、
             # 一键登录 zju_login，外加始终常驻的依赖自检 zju_doctor。
-            self.assertEqual(len(payload["tools"]), 7)
+            self.assertEqual(len(payload["tools"]), 8)
+            self.assertIn("zju_list_courses", payload["tools"])
             self.assertIn("zju_login", payload["tools"])
             self.assertIn("zju_doctor", payload["tools"])
             for optional in (

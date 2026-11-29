@@ -72,6 +72,7 @@ class TestSlidesGate(unittest.TestCase):
         )
         for name in (
             "zju_parse_url",
+            "zju_list_courses",
             "zju_fetch_transcript",
             "zju_extract_courseware",
             "zju_check_note",

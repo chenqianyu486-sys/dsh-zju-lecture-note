@@ -7,7 +7,7 @@
  *   - 最后通过桥接真实调用一次 Python 核心
  *
  * 同时验证 v2.0.1 的功能解耦：
- *   - 默认配置：字幕核心 7 个工具（含一键登录）+ 自动 PDF，可选模块全部不注册；
+ *   - 默认配置：字幕核心 8 个工具（含一键登录与课程列表）+ 自动 PDF，可选模块全部不注册；
  *   - 打开填空笔记：额外注册 zju_build_study_notes，并加载 scholia-notes Skill；
  *   - 打开投影/登录辅助：额外注册对应工具，Skill 追加 SLIDES.md 附录。
  *
@@ -242,25 +242,26 @@ try {
   const namesSource = slidesSource.tools.map((tool) => tool.name);
   const namesOnly = slidesOnly.tools.map((tool) => tool.name);
   const namesLive = live.tools.map((tool) => tool.name);
-  if (names.length !== 7) throw new Error(`expected 7 core tools, got ${names.length}: ${names}`);
+  if (names.length !== 8) throw new Error(`expected 8 core tools, got ${names.length}: ${names}`);
   if (!names.includes("zju_login")) throw new Error("core mode is missing zju_login");
+  if (!names.includes("zju_list_courses")) throw new Error("core mode is missing zju_list_courses");
   for (const optional of ["zju_fetch_slides", "zju_build_study_notes", "zju_get_video_url", "zju_read_browser_cookie"]) {
     if (names.includes(optional)) throw new Error(`core mode registered optional tool ${optional}`);
   }
-  if (namesWithStudy.length !== 8 || !namesWithStudy.includes("zju_build_study_notes")) {
+  if (namesWithStudy.length !== 9 || !namesWithStudy.includes("zju_build_study_notes")) {
     throw new Error(`study mode tools are wrong: ${namesWithStudy}`);
   }
-  if (namesFull.length !== 11) throw new Error(`expected 11 tools with every module, got ${namesFull.length}`);
-  if (namesSource.length !== 8 || !namesSource.includes("zju_fetch_slides")) {
+  if (namesFull.length !== 12) throw new Error(`expected 12 tools with every module, got ${namesFull.length}`);
+  if (namesSource.length !== 9 || !namesSource.includes("zju_fetch_slides")) {
     throw new Error(`slide-source mode tools are wrong: ${namesSource}`);
   }
   if (namesSource.includes("zju_build_study_notes") || namesSource.includes("zju_get_video_url")) {
     throw new Error(`slide-source mode must not enable study/login tools: ${namesSource}`);
   }
-  if (namesOnly.length !== 8 || !namesOnly.includes("zju_fetch_slides")) {
+  if (namesOnly.length !== 9 || !namesOnly.includes("zju_fetch_slides")) {
     throw new Error(`slides-only mode tools are wrong: ${namesOnly}`);
   }
-  if (namesLive.length !== 11) throw new Error(`volatile refs registered ${namesLive.length} tools, expected 11`);
+  if (namesLive.length !== 12) throw new Error(`volatile refs registered ${namesLive.length} tools, expected 12`);
   for (const optional of ["zju_fetch_slides", "zju_build_study_notes", "zju_get_video_url", "zju_read_browser_cookie"]) {
     if (!namesFull.includes(optional)) throw new Error(`full mode missing ${optional}`);
     if (!namesLive.includes(optional)) throw new Error(`volatile refs missing ${optional}`);
@@ -358,8 +359,8 @@ try {
   liveRefs.slidesAsSource.set(false);
   liveRefs.embedSlideImages.set(false);
   live.emit("loader/volatile-update", [["enableSlides"], ["enableStudyNotes"], ["enableLoginTools"]]);
-  if (live.tools.length !== 7) {
-    throw new Error(`live disable left ${live.tools.length} tools, expected 7`);
+  if (live.tools.length !== 8) {
+    throw new Error(`live disable left ${live.tools.length} tools, expected 8`);
   }
   if (live.skills.length !== 3) {
     throw new Error(`live disable left ${live.skills.length} skills, expected 3`);
@@ -371,8 +372,8 @@ try {
   liveRefs.enableSlides.set(true);
   liveRefs.enableStudyNotes.set(true);
   live.emit("loader/volatile-update", [["enableSlides"], ["enableStudyNotes"]]);
-  if (live.tools.length !== 9) {
-    throw new Error(`live enable registered ${live.tools.length} tools, expected 9`);
+  if (live.tools.length !== 10) {
+    throw new Error(`live enable registered ${live.tools.length} tools, expected 10`);
   }
   if (live.skills.length !== 4) {
     throw new Error(`live study switch did not add scholia-notes: ${live.skills.length}`);

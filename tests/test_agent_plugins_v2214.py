@@ -194,6 +194,7 @@ class TestBrowserLoginLauncherResilience(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"ZJU_LOGIN_DIR": tmp.name, "ZJU_LOGIN_STORAGE": "memory"}), \
                 mock.patch.object(browser_login, "find_browser", return_value="msedge.exe"), \
+                mock.patch.object(browser_login, "_windows_desktop_error", return_value=None), \
                 mock.patch.object(browser_login, "_launch_browser", return_value=proc), \
                 mock.patch.object(browser_login, "_wait_endpoint", return_value="ws://127.0.0.1:9222/devtools/browser/1"), \
                 mock.patch.object(browser_login, "_Cdp", return_value=cdp), \
@@ -216,6 +217,7 @@ class TestBrowserLoginLauncherResilience(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"ZJU_LOGIN_DIR": tmp.name, "ZJU_LOGIN_STORAGE": "memory"}), \
                 mock.patch.object(browser_login, "find_browser", return_value="msedge.exe"), \
+                mock.patch.object(browser_login, "_windows_desktop_error", return_value=None), \
                 mock.patch.object(browser_login, "_launch_browser", return_value=proc), \
                 mock.patch.object(browser_login, "_wait_endpoint", return_value="ws://127.0.0.1:9222/devtools/browser/1"), \
                 mock.patch.object(browser_login, "_Cdp", return_value=cdp), \
@@ -234,10 +236,44 @@ class TestBrowserLoginLauncherResilience(unittest.TestCase):
                 mock.patch.object(subprocess, "STARTF_USESHOWWINDOW", 0x00000001, create=True), \
                 mock.patch.object(subprocess, "Popen", return_value=mock.Mock()) as popen:
             browser_login._launch_browser("msedge.exe", "profile-dir", "https://classroom.zju.edu.cn")
+        args = popen.call_args.args[0]
+        self.assertIn("--new-window", args)
         kwargs = popen.call_args.kwargs
         self.assertIn("startupinfo", kwargs)
         self.assertTrue(kwargs["startupinfo"].dwFlags & 0x00000001)
         self.assertEqual(kwargs["startupinfo"].wShowWindow, 1)
+
+    def test_isolated_desktop_blocks_hidden_browser_launch(self):
+        with mock.patch.object(browser_login, "find_browser", return_value="msedge.exe"), \
+                mock.patch.object(
+                    browser_login,
+                    "_windows_desktop_error",
+                    return_value=("WinSta0", "exebox-test", "当前进程运行在隔离桌面，弹窗对用户不可见"),
+                ), \
+                mock.patch.object(browser_login, "_launch_browser") as launch:
+            with self.assertRaises(browser_login.LoginError) as caught:
+                browser_login.open_login_window("https://classroom.zju.edu.cn/", timeout_s=30)
+        self.assertEqual(caught.exception.reason, "isolated_desktop")
+        self.assertIn("zju_login", caught.exception.hint)
+        launch.assert_not_called()
+
+    def test_activate_login_window_restores_minimized_and_activates(self):
+        cdp = mock.Mock()
+
+        def fake_call(method, params=None, timeout=3.0):
+            if method == "Target.getTargets":
+                return {"targetInfos": [{"type": "page", "targetId": "page-1"}]}
+            if method == "Browser.getWindowForTarget":
+                return {"windowId": 42, "bounds": {"windowState": "minimized"}}
+            return {}
+
+        cdp.call.side_effect = fake_call
+        browser_login._activate_login_window(cdp)
+        called_methods = [call.args[0] for call in cdp.call.call_args_list]
+        self.assertIn("Target.activateTarget", called_methods)
+        self.assertIn("Browser.setWindowBounds", called_methods)
+        bounds_call = next(c for c in cdp.call.call_args_list if c.args[0] == "Browser.setWindowBounds")
+        self.assertEqual(bounds_call.args[1], {"windowId": 42, "bounds": {"windowState": "normal"}})
 
 
 class TestXArrowMathConversion(unittest.TestCase):

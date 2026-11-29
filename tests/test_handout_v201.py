@@ -343,12 +343,13 @@ class TestFeatureGates(unittest.TestCase):
 
     def test_default_has_seven_tools(self):
         names = self.names()
-        # 核心链路 5 个 + 一键登录 zju_login + 依赖自检 zju_doctor。
-        self.assertEqual(len(names), 7)
+        # 核心链路 6 个（含个人课表 zju_list_courses）+ 一键登录 zju_login + 依赖自检 zju_doctor。
+        self.assertEqual(len(names), 8)
         self.assertEqual(
             names,
             [
                 "zju_parse_url",
+                "zju_list_courses",
                 "zju_fetch_transcript",
                 "zju_extract_courseware",
                 "zju_check_note",
@@ -377,7 +378,7 @@ class TestFeatureGates(unittest.TestCase):
             ZJU_ENABLE_LOGIN_TOOLS="1",
             ZJU_ENABLE_SLIDES="1",
         )
-        self.assertEqual(len(everything), 11)
+        self.assertEqual(len(everything), 12)
 
     def test_disabled_tool_call_is_an_actionable_error(self):
         env = {
@@ -406,7 +407,7 @@ class TestFeatureGates(unittest.TestCase):
         }
         with mock.patch.dict(os.environ, env, clear=True):
             names = [tool["name"] for tool in mcp_server.available_tools()]
-            self.assertEqual(len(names), 11)
+            self.assertEqual(len(names), 12)
             self.assertFalse(mcp_server.render_pdf_enabled())
 
 
