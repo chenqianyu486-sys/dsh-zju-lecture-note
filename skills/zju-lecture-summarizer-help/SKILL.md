@@ -35,9 +35,9 @@ description: 浙大智云课堂插件的登录辅助与故障排查（401/403、
   成功后自动关闭、登录态加密保存。调用前先告诉用户「会弹出一个独立登录窗口，请在里面完成登录；成功后窗口会自动关闭」；
   登录成功后重试字幕一次；**最多调用 `zju_login` 两次**，不要无限弹窗。
 - `zju_login` 失败快速处置：`no_browser`（无浏览器）与 `devtools_blocked` / `launch_failed`（调试端口受拦截）
-  直转 `ZJU_COOKIE_FILE` 高级兜底；`timeout` / `closed` 提示重试一次；`save_failed` 检查用户目录写权限；
-  `bad_url` 只传 `https://*.zju.edu.cn` 的课堂链接；若宿主处于沙箱/隔离桌面导致弹窗不可见，可在本地终端运行
-  `python -m zju_lecture.cli login "<链接>"` 完成登录并由工具自动复用。完整登录流程见 `/zju-lecture-summarizer-login`。
+  直转 `ZJU_COOKIE_FILE` 高级兜底；`isolated_desktop`（沙箱/隔离桌面无法向用户弹窗）时优先走 `zju_login` MCP 工具，不要用 Agent 终端代跑 `cli login`，改由用户本人在本地可见终端运行
+  `python -m zju_lecture.cli login "<链接>"` 完成登录并由工具自动复用；`timeout` / `closed` 提示重试一次；`save_failed` 检查用户目录写权限；
+  `bad_url` 只传 `https://*.zju.edu.cn` 的课堂链接。完整登录流程见 `/zju-lecture-summarizer-login`。
 - `zju_doctor(login=true)` 仍报 `abe` / `decrypt_failed` / `locked` / `no_rows` 时：**不要建议反复退出 Edge**，
   直接调用 `zju_login`；这些原因只说明「读 Edge 数据库」失败，与独立登录窗口无关。
 - **高级兜底**（仅当 `zju_login` 不可用，如无图形界面的服务器）：配置 `ZJU_COOKIE_FILE`，文件内只放一行
@@ -51,7 +51,7 @@ description: 浙大智云课堂插件的登录辅助与故障排查（401/403、
 
 - `/zju-lecture-summarizer` 生成讲义；`/zju-lecture-summarizer-help` 是本排查命令；
   `/zju-lecture-summarizer-login` 只负责打开登录窗口 / 清除本机登录态。
-- 默认注册 7 个核心工具（含 `zju_login` 与 `zju_doctor`）；投影（`enableSlides`）、填空笔记（`enableStudyNotes`）、
+- 默认注册 8 个核心工具（含 `zju_list_courses`、`zju_login` 与 `zju_doctor`）；投影（`enableSlides`）、填空笔记（`enableStudyNotes`）、
   登录辅助工具（`enableLoginTools`）是独立可选开关；字幕鉴权与 `zju_login` 都不受 `enableLoginTools` 影响。
 - 在 dsh 中修改开关后下一轮即同步生效，只有首次安装或升级插件本身需**完全重启 DeepSeek Harness**；
   在通用 Agent Plugins 1.0 宿主中修改 `mcp.json` 后需重载/重启对应的 MCP 服务。

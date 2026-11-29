@@ -107,6 +107,7 @@ python tools/build_plugin.py --install --zip
 
 # 命令行
 python -m zju_lecture.cli login "<回放链接>"
+python -m zju_lecture.cli courses --days 14 --course 大学物理
 python -m zju_lecture.cli parse "<回放链接>"
 python -m zju_lecture.cli fetch 123456 --format min -o 字幕.txt
 python -m zju_lecture.cli courseware ./课件.pptx
@@ -119,16 +120,18 @@ python -m zju_lecture.cli slides "<回放链接>" --download
 
 > 帮我把这节课整理成讲义：<回放链接>，重点讲后半节的样条插值。
 
+> 总结这两周大学物理的课程内容。
+
 > 刚才那份讲义，把第 3 节的公式再推导一遍，并出 3 道自测题。
 
 互动式课堂的回放地址（浏览器地址栏里带 `#/replay?course_id=...&sub_id=...` 的那种）
-也可以直接粘贴，不需要手动改成 `classroom.zju.edu.cn` 链接。
+也可以直接粘贴，不需要手动改成 `classroom.zju.edu.cn` 链接。不给链接时，Agent 可先用 `zju_list_courses` 查个人正式课表与授课日期。
 
 - 讲义默认写在工作区根目录，文件名由 Agent 按「上课日期 + 本节内容」起名
   （`知识总结-2026-10-28-复变函数-保角映射.md`），PDF 同名同目录。
 - 同名讲义默认拒绝覆盖，要覆盖请明确说「覆盖」。
 - 讲义不进 Git：`.gitignore` 已挡掉任意层级的 `知识总结*.md` 与 `/notes/`。
-- 字幕先匿名；401/403 时自动用本机登录态重试一次。一次只抓一节课，不要批量抓取。
+- 字幕先匿名；401/403 时自动用本机登录态重试一次。多节课汇总时默认每节课独立出讲义，单次最多自动处理 4 节（超出先列清单供筛选）。
 
 ### 阅读版 PDF
 

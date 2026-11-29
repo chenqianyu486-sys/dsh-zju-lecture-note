@@ -228,15 +228,15 @@ v2.0.1 起，「字幕 → 讲义 → PDF」主链路与投影、填空笔记等
 
 | 分层 | 工具 | 依赖 | 默认 |
 | :--- | :--- | :--- | :--- |
-| **字幕主链路** | `zju_parse_url` / `zju_fetch_transcript` / `zju_extract_courseware` / `zju_check_note` / `zju_write_note`（含自动 PDF） / `zju_login` / `zju_doctor` | 字幕接口（先匿名，401/403 自动用本机登录态）+ 一键登录窗口 + 本地文件 + 可选 Typst | 始终开启 |
+| **字幕主链路** | `zju_parse_url` / `zju_list_courses` / `zju_fetch_transcript` / `zju_extract_courseware` / `zju_check_note` / `zju_write_note`（含自动 PDF） / `zju_login` / `zju_doctor` | 课表与字幕接口（`zju_list_courses` 走本机登录态 Bearer；字幕先匿名，401/403 自动用本机登录态）+ 一键登录窗口 + 本地文件 + 可选 Typst | 始终开启 |
 | **填空笔记** | `zju_build_study_notes` + `scholia-notes` Skill | 本机 Typst | 关闭（`enableStudyNotes`） |
 | **投影抓取** | `zju_fetch_slides` | 登录态 + 截图下载 + PDF 合成 | 关闭（`enableSlides`） |
 | **投影来源** | （`slidesAsSource` 子开关） | 依赖投影抓取；写讲义前抓取并下载，把幻灯片内容与字幕对照写入 | 关闭 |
 | **投影插图** | （`embedSlideImages` 子开关） | 依赖投影抓取；只决定是否插入 3–8 张关键页 | 关闭 |
 | **登录辅助** | `zju_get_video_url` / `zju_read_browser_cookie`；不影响字幕鉴权与 `zju_login` | 内存缓存 / `ZJU_COOKIE` / `ZJU_COOKIE_FILE` / 本机 Edge | 关闭（`enableLoginTools`） |
 
-- dsh 默认注册 **7** 个工具；`enableStudyNotes` +1、`enableSlides` +1、`enableLoginTools` +2，
-  全开 **11** 个。`slidesAsSource` / `embedSlideImages` 都是投影的子开关，不新增工具。
+- dsh 默认注册 **8** 个工具；`enableStudyNotes` +1、`enableSlides` +1、`enableLoginTools` +2，
+  全开 **12** 个。`slidesAsSource` / `embedSlideImages` 都是投影的子开关，不新增工具。
 - **所有设置项都标 `.volatile()`**：dsh 只把 volatile 字段投影进配置表单，也只有这些字段能由
   设置页写入。2.2.7 起 `python` / `timeoutMs` / `registerSkill` 以及新增的 `typstPath` /
   `typstMirror` 也一并纳入，设置页才覆盖「工具、依赖、解释器」三层，而不是只有模块开关。
@@ -249,7 +249,7 @@ v2.0.1 起，「字幕 → 讲义 → PDF」主链路与投影、填空笔记等
   `loader/volatile-update`。插件监听该事件后重新同步工具、Skill、系统提示词（`text` 是 thunk，
   每次组装都重新读取配置）并把已启动的 Python 子进程作废，下一次调用用新环境变量拉起。
   因此保存后 Agent 下一轮就能读到；只有安装 / 更新插件本身仍需完全重启。
-- MCP 未设置新变量时保持旧行为（11 个）；仓库自带的 `zju-lecture.mcp.json` 默认关掉三个可选模块（7 个）。
+- MCP 未设置新变量时保持旧行为（12 个）；仓库自带的 `zju-lecture.mcp.json` 默认关掉三个可选模块（8 个）。
 - 关闭时：不注册对应工具、不加载对应模块、Skill 不追加对应附录；系统提示会说明
   「这个模块已关闭」，Agent 不会调用或假装调用。
 - 实现上，`lib/index.js` 用 `registerableTools()` 过滤；`mcp_server.available_tools()`
