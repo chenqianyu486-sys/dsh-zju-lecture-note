@@ -9,7 +9,7 @@
 
 ## 开始使用
 
-> 向 agent 发送以下提示词即可开始使用。
+> 向 agent 发送以下提示词即可安装使用。
 > ```text
 > 帮我给你安装插件 https://github.com/chenqianyu486-sys/dsh-zju-lecture-note ，并在安装完成后给出使用引导。
 > ```
@@ -18,9 +18,15 @@
 - 进入插件 → 添加插件，填入 npm 包名 `dsh-zju-lecture-note` 或仓库链接 https://github.com/chenqianyu486-sys/dsh-zju-lecture-note 。
 - 安装并启用插件。
 - 首次使用**不需要配置 Cookie**：字幕被拒时，Agent 会调用 `zju_login` 打开独立登录窗口；你在窗口里正常登录，成功后窗口自动关闭并按系统能力保存登录态。
-- 新会话输入 `/zju-lecture-summarizer` 总结课程；`/zju-lecture-summarizer-login` 管理登录；`/zju-lecture-summarizer-help` 排查 401/403 与依赖问题。例：
+
+新会话输入 `/zju-lecture-summarizer` 总结课程；`/zju-lecture-summarizer-login` 管理登录；`/zju-lecture-summarizer-help` 排查 401/403 与依赖问题。
+
+例：
 ```text
 /zju-lecture-summarizer 帮我总结课程内容 https://classroom.zju.edu.cn/livingroom?course_id=87517&sub_id=1988617&tenant_code=112
+```
+```text
+/zju-lecture-summarizer 总结这两周大学物理的课程内容
 ```
 ```text
 /zju-lecture-summarizer-help 帮我解决当前无法使用的问题
@@ -67,10 +73,6 @@ dsh plugin --profile desktop add github:chenqianyu486-sys/dsh-zju-lecture-note
 - **装完 / 更新后完全重启 DeepSeek Harness**（不是刷新页面）：设置页的
   「浙大智云课堂讲义」一栏与左栏入口要重启后才会出现。
 - 不要只解压 zip 让 dsh 加载；请用 npm 包名、`github:` 或 `file:` 方式安装。
-
-装好后直接说：
-
-> 帮我把这节课整理成讲义：https://classroom.zju.edu.cn/livingroom?course_id=58133&sub_id=123456
 
 ### 2. 支持 Agent Plugins 1.0 的通用 agent 客户端
 
