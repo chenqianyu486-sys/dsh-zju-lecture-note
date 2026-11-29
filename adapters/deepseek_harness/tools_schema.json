@@ -3,14 +3,14 @@
     "type": "function",
     "function": {
       "name": "zju_parse_url",
-      "description": "解析浙大智云课堂 (classroom.zju.edu.cn) 回放链接，提取 sub_id、course_id 与 tenant_code。",
+      "description": "解析浙大智云课堂 / 互动式课堂回放链接，提取 sub_id、course_id 与 tenant_code；兼容 classroom.zju.edu.cn/livingroom?... 与 interactivemeta.cmc.zju.edu.cn/#/replay?... 两种 URL。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "url": {
             "type": "string",
-            "description": "智云课堂回放 URL（例如 https://classroom.zju.edu.cn/livingroom?course_id=...&sub_id=...）或纯 sub_id 数字"
+            "description": "回放 URL（classroom.zju.edu.cn/livingroom?... 或 interactivemeta.cmc.zju.edu.cn/#/replay?...）或纯 sub_id 数字"
           }
         },
         "required": [
@@ -22,15 +22,61 @@
   {
     "type": "function",
     "function": {
+      "name": "zju_list_courses",
+      "description": "查询浙大智云课堂个人正式课表（classroom.zju.edu.cn）在指定时间段内的课程列表，返回课程名、课次标题、授课日期与起止时间、教师、course_id / sub_id 及可直接传给 zju_fetch_transcript 的回放链接。支持按最近天数（默认 14 天）、起止日期、课程名和教师过滤。仅包含个人正式选课课表，不含申请旁听的校外/自加课程。使用本机登录态提取 Bearer（不接受也不回显 Cookie），未登录或登录失效时提示调用 zju_login。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 180,
+            "default": 14,
+            "description": "查询最近 N 天的课程（默认 14，范围 1–180；在未同时指定 start_date 和 end_date 时生效）"
+          },
+          "start_date": {
+            "type": "string",
+            "description": "起始日期 YYYY-MM-DD（可选）"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "结束日期 YYYY-MM-DD（可选）"
+          },
+          "course_name": {
+            "type": "string",
+            "description": "按课程名称或课次名称关键字模糊过滤（可选，如「大学物理」）"
+          },
+          "teacher": {
+            "type": "string",
+            "description": "按授课教师姓名模糊过滤（可选）"
+          },
+          "include_upcoming": {
+            "type": "boolean",
+            "default": false,
+            "description": "是否包含尚未开课的未来课次（默认 false，只返回已开课/历史课次）"
+          },
+          "tenant_code": {
+            "type": "string",
+            "default": "112",
+            "description": "租户代码，默认为 112 (浙大)"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "zju_fetch_transcript",
-      "description": "抓取智云课堂某节课的语音识别字幕。先匿名；401/403 时自动用本机登录态重试一次。登录态只能来自本机 Edge 或 ZJU_COOKIE_FILE，不要传 Cookie。默认 per_minute 带时间戳；长课用 chunked；同一节课只抓一次，per_segment 仅在确实需要秒级时间戳时用。",
+      "description": "抓取智云课堂 / 互动式课堂某节课的语音识别字幕。先匿名；401/403 时自动用本机登录态重试一次，并自动回退互动式课堂后端。登录态只能来自本机 Edge 或 ZJU_COOKIE_FILE，不要传 Cookie。默认 per_minute 带时间戳；长课用 chunked；同一节课只抓一次，per_segment 仅在确实需要秒级时间戳时用。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "url_or_sub_id": {
             "type": "string",
-            "description": "回放 URL 或 sub_id"
+            "description": "回放 URL（含互动式课堂 #/replay hash 链接）或 sub_id"
           },
           "tenant_code": {
             "type": "string",
@@ -79,14 +125,14 @@
     "type": "function",
     "function": {
       "name": "zju_fetch_slides",
-      "description": "（可选投影模块）抓取智云课堂投影 PPT 截图清单。search-ppt 返回的是投影截图，不是文字层/OCR；download=true 时下载截图并合成 PDF（省略时跟随 enableSlides / embedSlideImages，即 ZJU_ENABLE_SLIDES / ZJU_EMBED_SLIDES）。需要登录态（Cookie 含 _token，由服务端本地解析，不接受也不回显 Cookie）。抓不到时返回诊断，可降级为纯字幕总结。dsh 的 enableSlides 关闭时本工具不注册。",
+      "description": "（投影模块）抓取智云课堂 / 互动式课堂投影 PPT 截图清单。search-ppt 返回的是投影截图，不是文字层/OCR；主站为空时自动回退互动式课堂后端。download=true 时下载截图并合成 PDF。返回紧凑索引：截图目录/文件名模式、页时间轴、建议抽查页与引用示例。当插件把投影作为讲义来源（slidesAsSource / ZJU_SLIDES_SOURCE=1）时，写讲义前应调用一次并传 download=true, confirm=true；download 省略时跟随 slidesAsSource / embedSlideImages（ZJU_SLIDES_SOURCE / ZJU_EMBED_SLIDES）。需要登录态（Cookie 含 _token，由服务端本地解析，不接受也不回显 Cookie）。抓不到时返回诊断，可降级为纯字幕总结。dsh 的 enableSlides（ZJU_ENABLE_SLIDES）关闭时本工具不注册。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "url_or_sub_id": {
             "type": "string",
-            "description": "回放 URL（通常含 course_id）或 sub_id"
+            "description": "回放 URL（通常含 course_id，支持互动式课堂 hash 链接）或 sub_id"
           },
           "course_id": {
             "type": "string",
@@ -99,7 +145,7 @@
           },
           "download": {
             "type": "boolean",
-            "description": "是否下载截图到工作区并合成 PDF。省略时跟随插件设置（dsh 的 embedSlideImages / 环境变量 ZJU_EMBED_SLIDES，默认关闭）；显式传 true/false 可覆盖。一节 1 小时的课通常有几十到几百张截图"
+            "description": "是否下载截图到工作区并合成 PDF。省略时跟随插件设置（slidesAsSource 或 embedSlideImages 开启即下载；环境变量 ZJU_SLIDES_SOURCE / ZJU_EMBED_SLIDES）；显式传 true/false 可覆盖。一节 1 小时的课通常有几十到几百张截图"
           },
           "output_dir": {
             "type": "string",
@@ -109,6 +155,11 @@
             "type": "boolean",
             "description": "是否折叠连续字节完全相同的截图（默认 true，只影响 PDF 页数，下载的原图都会保留）",
             "default": true
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "确认执行有副作用的操作（默认 false）。confirm=true 才批量下载截图（最多 2000 张）到工作区并合成 PDF；否则只返回清单，不写盘",
+            "default": false
           }
         },
         "required": [
@@ -135,6 +186,11 @@
             "minimum": 100,
             "description": "最多提取字符数（默认 10000 字符）",
             "default": 10000
+          },
+          "allow_outside_workspace": {
+            "type": "boolean",
+            "description": "是否允许读取工作区之外的课件（默认 false）。显式设为 true 时仍拒绝凭据/浏览器数据/密钥文件，并在结果首行标注「已读取工作区外文件」",
+            "default": false
           }
         },
         "required": [
@@ -176,7 +232,7 @@
     "type": "function",
     "function": {
       "name": "zju_check_note",
-      "description": "检查/修正已有讲义 Markdown 的公式与渲染规范（静态、不联网）。write_note 已自动检查，通常无需重复调用；只有手工改过文件时才用它修复。fix=true 自动修正机械问题并先备份；报告按问题类型聚合。pdf=true 时检查后重新排版一份同名 PDF。",
+      "description": "检查/修正已有讲义 Markdown 的公式与渲染规范（静态、不联网）。write_note 已自动检查，通常无需重复调用；只有手工改过文件时才用它修复。fix=true 自动修正机械问题并先备份；报告按问题类型聚合。pdf=true 时检查后重新排版一份同名 PDF。只处理工作区内的讲义。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -211,7 +267,7 @@
     "type": "function",
     "function": {
       "name": "zju_write_note",
-      "description": "写入讲义 Markdown：自动命名（知识总结-<日期>-<课程>-<主题>）、默认拒绝静默覆盖、写前修正公式、写后返回规范检查，并按设置自动排版同名 PDF——写文件、检查、出 PDF 一次完成。只写工作区内的 .md 文件。",
+      "description": "写入讲义 Markdown（content 或 content_file 二选一）：自动命名（知识总结-<日期>-<课程>-<主题>）、默认拒绝静默覆盖、写前修正公式、写后返回规范检查，并按设置自动排版同名 PDF——写文件、检查、出 PDF 一次完成。只写工作区内的 .md 文件。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -222,7 +278,11 @@
           },
           "content": {
             "type": "string",
-            "description": "讲义 Markdown 全文"
+            "description": "讲义 Markdown 全文（与 content_file 二选一）"
+          },
+          "content_file": {
+            "type": "string",
+            "description": "从工作区内的 Markdown 草稿读取讲义全文（与 content 二选一）。长篇讲义建议先用 write 落盘，再传此路径，避免在 run_code 里重复粘贴。"
           },
           "name": {
             "type": "string",
@@ -258,8 +318,7 @@
           }
         },
         "required": [
-          "sub_id",
-          "content"
+          "sub_id"
         ]
       }
     }
@@ -285,6 +344,11 @@
           "clear": {
             "type": "boolean",
             "description": "只清除本机保存的登录态与独立登录窗口配置，不打开窗口（默认 false）",
+            "default": false
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "确认执行有副作用的操作（默认 false）。clear=true 时必须同时传 confirm=true 才会删除登录态与浏览器配置",
             "default": false
           }
         }
@@ -419,6 +483,11 @@
           "login": {
             "type": "boolean",
             "description": "是否读取本机登录态检查可用性（默认否；不会回显凭据）",
+            "default": false
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "确认执行有副作用的操作（默认 false）。install=true 时必须同时传 confirm=true 才会下载安装 Typst（约 20 MB）",
             "default": false
           }
         }

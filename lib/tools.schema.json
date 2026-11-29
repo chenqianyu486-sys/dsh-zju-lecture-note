@@ -11,6 +11,43 @@
     }
   },
   {
+    "name": "zju_list_courses",
+    "description": "查询浙大智云课堂个人正式课表（classroom.zju.edu.cn）在指定时间段内的课程列表，返回课程名、课次标题、授课日期与起止时间、教师、course_id / sub_id 及可直接传给 zju_fetch_transcript 的回放链接。支持按最近天数（默认 14 天）、起止日期、课程名和教师过滤。仅包含个人正式选课课表，不含申请旁听的校外/自加课程。使用本机登录态提取 Bearer（不接受也不回显 Cookie），未登录或登录失效时提示调用 zju_login。",
+    "parameters": {
+      "days": {
+        "description": "查询最近 N 天的课程（默认 14，范围 1–180；在未同时指定 start_date 和 end_date 时生效）",
+        "default": 14,
+        "type": "integer"
+      },
+      "start_date": {
+        "description": "起始日期 YYYY-MM-DD（可选）",
+        "type": "string"
+      },
+      "end_date": {
+        "description": "结束日期 YYYY-MM-DD（可选）",
+        "type": "string"
+      },
+      "course_name": {
+        "description": "按课程名称或课次名称关键字模糊过滤（可选，如「大学物理」）",
+        "type": "string"
+      },
+      "teacher": {
+        "description": "按授课教师姓名模糊过滤（可选）",
+        "type": "string"
+      },
+      "include_upcoming": {
+        "description": "是否包含尚未开课的未来课次（默认 false，只返回已开课/历史课次）",
+        "default": false,
+        "type": "boolean"
+      },
+      "tenant_code": {
+        "description": "租户代码，默认为 112 (浙大)",
+        "default": "112",
+        "type": "string"
+      }
+    }
+  },
+  {
     "name": "zju_fetch_transcript",
     "description": "抓取智云课堂 / 互动式课堂某节课的语音识别字幕。先匿名；401/403 时自动用本机登录态重试一次，并自动回退互动式课堂后端。登录态只能来自本机 Edge 或 ZJU_COOKIE_FILE，不要传 Cookie。默认 per_minute 带时间戳；长课用 chunked；同一节课只抓一次，per_segment 仅在确实需要秒级时间戳时用。",
     "parameters": {

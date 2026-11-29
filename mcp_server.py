@@ -43,12 +43,15 @@ from zju_lecture.browser_login import (
     session_summary,
 )
 from zju_lecture.client import (
+    ClassroomAuthError,
     TranscriptAuthError,
     ZJUAPIError,
     extract_classroom_token,
+    fetch_my_courses,
     fetch_slides,
     fetch_transcript,
     fetch_video_url,
+    parse_iso_date,
     parse_lecture_url,
 )
 from zju_lecture.cookies import CookieAccessError, read_edge_cookies
@@ -104,13 +107,14 @@ from zju_lecture.study_notes import (
 )
 
 SERVER_NAME = "zju-lecture-mcp"
-SERVER_VERSION = "2.2.15"
+SERVER_VERSION = "2.2.16"
 DEFAULT_TENANT = "112"
 DEFAULT_DOMAIN = "classroom.zju.edu.cn"
 
 #: Upper bound for one note passed to ``zju_write_note`` (bytes are larger for
 #: Chinese, but a lecture note never legitimately exceeds this).
 MAX_NOTE_CHARS = 2 * 1024 * 1024
+AUTO_BATCH_LECTURE_LIMIT = 4
 
 #: Local, host-controlled cookie sources. Nothing here is model-supplied.
 COOKIE_ENV = "ZJU_COOKIE"
@@ -280,6 +284,10 @@ def server_instructions() -> str:
         "→ 可选 zju_extract_courseware → zju_write_note（自动命名、拒绝静默覆盖、"
         "写前修正、写后校验）。zju_write_note 已包含检查，不要为同一份讲义再调 "
         "zju_check_note；它只用于修复已有文件。相对路径按 ZJU_WORKSPACE 解析。"
+        "用户按课程名与时间范围提问且未提供回放链接时（如「总结这两周大学物理的课程内容」），"
+        "先调用 zju_list_courses 获取个人正式课表中的课次、授课日期与回放链接"
+        "（未登录或失效时先调一次 zju_login 再重试）；默认每节课生成一份独立讲义，"
+        f"单次最多自动处理 {AUTO_BATCH_LECTURE_LIMIT} 节，超出时先列出课次清单请用户筛选范围。"
         + _pdf_mode_text(),
         "讲义默认按「复习版」写：每节保留 [HH:MM]；老师讲过的例题整理成"
         "「题目 → 切入点 → 关键步骤 → 易错点」，本节没有例题就写「本节无例题」；"
@@ -503,6 +511,55 @@ TOOLS: List[Dict[str, Any]] = [
                 }
             },
             "required": ["url"],
+        },
+    },
+    {
+        "name": "zju_list_courses",
+        "description": (
+            "查询浙大智云课堂个人正式课表（classroom.zju.edu.cn）在指定时间段内的课程列表，"
+            "返回课程名、课次标题、授课日期与起止时间、教师、course_id / sub_id 及可直接传给 "
+            "zju_fetch_transcript 的回放链接。支持按最近天数（默认 14 天）、起止日期、课程名和教师过滤。"
+            "仅包含个人正式选课课表，不含申请旁听的校外/自加课程。使用本机登录态提取 Bearer（不接受也不回显 Cookie），"
+            "未登录或登录失效时提示调用 zju_login。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 180,
+                    "default": 14,
+                    "description": "查询最近 N 天的课程（默认 14，范围 1–180；在未同时指定 start_date 和 end_date 时生效）",
+                },
+                "start_date": {
+                    "type": "string",
+                    "description": "起始日期 YYYY-MM-DD（可选）",
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": "结束日期 YYYY-MM-DD（可选）",
+                },
+                "course_name": {
+                    "type": "string",
+                    "description": "按课程名称或课次名称关键字模糊过滤（可选，如「大学物理」）",
+                },
+                "teacher": {
+                    "type": "string",
+                    "description": "按授课教师姓名模糊过滤（可选）",
+                },
+                "include_upcoming": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "是否包含尚未开课的未来课次（默认 false，只返回已开课/历史课次）",
+                },
+                "tenant_code": {
+                    "type": "string",
+                    "default": DEFAULT_TENANT,
+                    "description": "租户代码，默认为 112 (浙大)",
+                },
+            },
         },
     },
     {
@@ -1716,6 +1773,87 @@ def _ensure_tool_enabled(name: str) -> None:
         )
 
 
+def _format_course_list(
+    result: Dict[str, Any],
+    *,
+    course_name: str = "",
+    teacher: str = "",
+    include_upcoming: bool = False,
+) -> str:
+    """Format personal course timetable results into a concise model-readable list."""
+    start_date = result.get("start_date") or ""
+    end_date = result.get("end_date") or ""
+    courses = result.get("courses") or []
+    skipped_upcoming = int(result.get("skipped_upcoming") or 0)
+
+    lines = [f"=== 浙大智云课堂个人课程列表（{start_date} 至 {end_date}）==="]
+    filters: List[str] = []
+    if course_name.strip():
+        filters.append(f"课程名包含「{course_name.strip()}」")
+    if teacher.strip():
+        filters.append(f"教师包含「{teacher.strip()}」")
+    summary_parts = [f"共 {len(courses)} 节"]
+    if filters:
+        summary_parts.insert(0, "筛选: " + "，".join(filters))
+    if not include_upcoming and skipped_upcoming > 0:
+        summary_parts.append(
+            f"已过滤 {skipped_upcoming} 节尚未开课的未来课次（传 include_upcoming=true 可查看）"
+        )
+    lines.append(" | ".join(summary_parts))
+
+    if not courses:
+        lines.append("")
+        lines.append(
+            "该时间段内未在个人正式课表中找到匹配课程"
+            "（个人课表仅包含正式选课课程，不含申请旁听/校外自加课程）。"
+        )
+        lines.append("建议：检查课程关键字、扩大 days 或 start_date/end_date 范围，或直接提供回放链接。")
+        return "\n".join(lines)
+
+    lines.append("")
+    for index, item in enumerate(courses, start=1):
+        date_val = item.get("date") or "日期未知"
+        start_time = item.get("start_time") or ""
+        end_time = item.get("end_time") or ""
+        if start_time and end_time:
+            when = f"{date_val} {start_time}-{end_time}"
+        elif start_time:
+            when = f"{date_val} {start_time}"
+        else:
+            when = date_val
+
+        title = item.get("course_name") or "(未命名课程)"
+        sub_title = item.get("sub_title") or ""
+        title_part = f"{title} — {sub_title}" if sub_title else title
+
+        meta_parts = [f"[{when}] {title_part}"]
+        if item.get("teacher"):
+            meta_parts.append(f"教师: {item['teacher']}")
+        ids_part = []
+        if item.get("course_id"):
+            ids_part.append(f"course_id={item['course_id']}")
+        if item.get("sub_id"):
+            ids_part.append(f"sub_id={item['sub_id']}")
+        if ids_part:
+            meta_parts.append(" ".join(ids_part))
+
+        lines.append(f"{index}. " + " | ".join(meta_parts))
+        lines.append(f"   链接: {item.get('url') or ''}")
+
+    lines.append("")
+    if len(courses) > AUTO_BATCH_LECTURE_LIMIT:
+        lines.append(
+            f"提示: 共匹配 {len(courses)} 节课（超过单次自动总结上限 {AUTO_BATCH_LECTURE_LIMIT} 节）。"
+            "请先向用户展示以上课次清单让用户确认范围，再按每节课独立生成讲义。"
+        )
+    else:
+        lines.append(
+            "提示: 可将上述链接直接传给 zju_fetch_transcript 抓取字幕，"
+            "并直接使用授课日期命名讲义（知识总结-<授课日期>-<课程简称>-<本节主题>）。"
+        )
+    return "\n".join(lines)
+
+
 def _dispatch_tool(name: str, arguments: Dict[str, Any]) -> Any:
     """Execute the tool function and return the raw response payload."""
     _ensure_tool_enabled(name)
@@ -1732,6 +1870,67 @@ def _dispatch_tool(name: str, arguments: Dict[str, Any]) -> Any:
     if name == "zju_parse_url":
         parsed = parse_lecture_url(str(arguments.get("url", "")))
         return json.dumps(parsed, ensure_ascii=False, indent=2)
+
+    if name == "zju_list_courses":
+        raw_days = arguments.get("days", 14)
+        if raw_days is None:
+            days = 14
+        elif isinstance(raw_days, bool) or not isinstance(raw_days, int):
+            raise ValueError("days 必须为 1–180 之间的整数")
+        else:
+            days = raw_days
+
+        start_raw = str(arguments.get("start_date") or "").strip()
+        end_raw = str(arguments.get("end_date") or "").strip()
+        start_date = parse_iso_date(start_raw, "start_date") if start_raw else None
+        end_date = parse_iso_date(end_raw, "end_date") if end_raw else None
+        course_name = str(arguments.get("course_name") or "")
+        teacher = str(arguments.get("teacher") or "")
+        include_upcoming = bool(arguments.get("include_upcoming", False))
+        tenant_code = str(arguments.get("tenant_code") or DEFAULT_TENANT).strip() or DEFAULT_TENANT
+
+        cookie, cookie_error, source, reason = _resolve_cookie()
+        if not cookie:
+            raise ZJUAPIError(
+                _cookie_failure_text(
+                    "个人课程列表",
+                    reason,
+                    cookie_error,
+                    degrade_hint=(
+                        "获取个人课表需要本机登录态；请调用 zju_login() 打开独立登录窗口"
+                        "完成登录后重试，不要向用户索要 Cookie。"
+                    ),
+                )
+            )
+        try:
+            result = fetch_my_courses(
+                cookie=cookie,
+                start_date=start_date,
+                end_date=end_date,
+                days=days,
+                course_name=course_name,
+                teacher=teacher,
+                include_upcoming=include_upcoming,
+                tenant_code=tenant_code,
+            )
+        except ClassroomAuthError as auth_exc:
+            _forget_cookie(source)
+            session_note = (
+                "已清除本机保存的登录态；请调用 zju_login 重新登录后重试。"
+                if source == "session"
+                else "请调用 zju_login 重新登录后重试。"
+            )
+            raise ZJUAPIError(
+                f"个人课程列表接口返回鉴权错误（来源 {source}，HTTP {auth_exc.status}），"
+                f"已停止重试。{session_note}"
+            ) from auth_exc
+
+        return _format_course_list(
+            result,
+            course_name=course_name,
+            teacher=teacher,
+            include_upcoming=include_upcoming,
+        )
 
     if name == "zju_login":
         if arguments.get("clear"):
