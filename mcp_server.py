@@ -107,7 +107,7 @@ from zju_lecture.study_notes import (
 )
 
 SERVER_NAME = "zju-lecture-mcp"
-SERVER_VERSION = "2.2.16"
+SERVER_VERSION = "2.2.17"
 DEFAULT_TENANT = "112"
 DEFAULT_DOMAIN = "classroom.zju.edu.cn"
 
@@ -240,10 +240,16 @@ def slide_image_mode_text() -> str:
     if not slides_enabled():
         return "投影抓取已关闭，讲义只使用字幕与本地课件。"
     if slides_as_source_enabled():
+        embed_tail = (
+            "讲义插图模式已开启：再挑 3–8 张关键页按讲义所在目录的相对路径插入 Markdown。"
+            if embed_slides_enabled()
+            else "本次不插入截图（ZJU_EMBED_SLIDES=0），但投影内容仍需写入正文。"
+        )
         return (
             "投影作为讲义来源：开启。写讲义前必须先抓一次投影（整节课只抓一次）并下载截图，"
             "把幻灯片上的定义、公式、图例、例题与字幕对照写进正文；"
             "模型不能查看本地图片时，只在文末列截图索引，不要臆造幻灯片文字。"
+            + embed_tail
         )
     if embed_slides_enabled():
         return (
@@ -286,23 +292,22 @@ def server_instructions() -> str:
         "zju_check_note；它只用于修复已有文件。相对路径按 ZJU_WORKSPACE 解析。"
         "用户按课程名与时间范围提问且未提供回放链接时（如「总结这两周大学物理的课程内容」），"
         "先调用 zju_list_courses 获取个人正式课表中的课次、授课日期与回放链接"
-        "（未登录或失效时先调一次 zju_login 再重试）；默认每节课生成一份独立讲义，"
-        f"单次最多自动处理 {AUTO_BATCH_LECTURE_LIMIT} 节，超出时先列出课次清单请用户筛选范围。"
+        "（未登录或失效时先调一次 zju_login 再重试），写讲义时直接用返回的授课日期命名；"
+        f"默认每节课生成一份独立讲义，单次最多自动处理 {AUTO_BATCH_LECTURE_LIMIT} 节，"
+        "超出时先列出课次清单请用户筛选范围。"
         + _pdf_mode_text(),
-        "讲义默认按「复习版」写：每节保留 [HH:MM]；老师讲过的例题整理成"
-        "「题目 → 切入点 → 关键步骤 → 易错点」，本节没有例题就写「本节无例题」；"
-        "文末给 3–5 道自测题（答案用 <details> 折叠）与 5–10 条考点预测。",
+        "讲义按课程特点与用户诉求自由组织结构，不强套固定章节模板或题量配额，"
+        "也不编造未讲授的例题、作业或考试信息；关键处保留原始 [HH:MM] 时间戳。"
+        "用户只说「整理这节课」时按完整链路一次落盘写完，不要只在对话里贴一段摘要。"
+        "面向阅读版 PDF 保持清晰视觉层次，避免纯正文疲劳：定义、定理、例题、证明等宜用行首标记"
+        "（[定义] / [定理] / [例] / [证明] / [直觉] 等）与 > [!IMPORTANT] 排成方框或重点块，"
+        "不要写成 `#### 例 1：…` 或 `**证明**`（PDF 中排不出方框，会报 pseudo_box 警告）。",
     ]
     if slides_enabled():
         parts.append(
             "投影截图（可下载并合成 PDF）需要登录态（Cookie 需含 _token）；"
             "投影抓取可用 ZJU_ENABLE_SLIDES=0 关闭。"
-            + (
-                "投影作为讲义来源已开启（ZJU_SLIDES_SOURCE=1）：写讲义前先抓取一次并下载截图，"
-                "结合字幕与幻灯片内容写；不能看图时不要臆造幻灯片文字。"
-                if slides_as_source_enabled()
-                else ""
-            )
+            + slide_image_mode_text()
         )
     else:
         parts.append(
@@ -312,7 +317,7 @@ def server_instructions() -> str:
         )
     if study_notes_enabled():
         parts.append(
-            "填空笔记已开启：写完讲义后默认再出一份填空版（用户只要 Markdown/PDF 时跳过）——"
+            "填空笔记已开启：写完讲义后默认再出一份填空版（用户只要 Markdown/PDF 或明确说不用时跳过）——"
             "zju_build_study_notes 先 mode=draft 生成填空底稿（你补内容），再 mode=compile 编译成 PDF。"
         )
     else:
@@ -333,9 +338,8 @@ def server_instructions() -> str:
     parts.append(
         "任何工具都不接受也不回显 Cookie 明文；登录态只来自本机配置、zju_login 保存的"
         "本机登录态或本机 Edge，绝不进入对话与工具参数。"
-        + slide_image_mode_text()
     )
-    return "".join(parts)
+    return "\n".join(parts)
 
 # Cookies read from the local browser are kept here instead of being handed
 # back to the model as plaintext.
@@ -566,8 +570,8 @@ TOOLS: List[Dict[str, Any]] = [
         "name": "zju_fetch_transcript",
         "description": (
             "抓取智云课堂 / 互动式课堂某节课的语音识别字幕。先匿名；401/403 时自动用本机登录态"
-            "重试一次，并自动回退互动式课堂后端。登录态只能来自本机 Edge 或 ZJU_COOKIE_FILE，"
-            "不要传 Cookie。"
+            "重试一次，并自动回退互动式课堂后端。登录态自动从本机安全凭据库（zju_login）、"
+            "本机 Edge 或 ZJU_COOKIE_FILE 读取，不要传 Cookie。"
             "默认 per_minute 带时间戳；长课用 chunked；同一节课只抓一次，"
             "per_segment 仅在确实需要秒级时间戳时用。"
         ),
@@ -734,7 +738,7 @@ TOOLS: List[Dict[str, Any]] = [
         "name": "zju_get_video_url",
         "description": (
             "解析回放视频的 MP4 直链（本地下载或 Whisper 重识别）。需要登录态；"
-            "服务端自动使用缓存 / ZJU_COOKIE / 本机 Edge，不接受也不回显 Cookie。"
+            "服务端自动使用缓存 / ZJU_COOKIE / ZJU_COOKIE_FILE / zju_login 本机登录态 / 本机 Edge，不接受也不回显 Cookie。"
         ),
         "inputSchema": {
             "type": "object",

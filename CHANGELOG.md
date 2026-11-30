@@ -1,5 +1,16 @@
 # 更新日志
 
+## 2.2.17 — 2026-11-30
+
+### 提示词工程重构与块边界修复
+
+- **去结构八股、保留 PDF 方框层次**：重构 `lib/index.js`（`SYSTEM_PROMPT` 与各特性规则）、`mcp_server.py`（`server_instructions()`）、`skills/zju-lecture-summarizer/SKILL.md`、`SLIDES.md` 与 `adapters/*`，移除「默认复习版六段式」「固定四段式例题」「本节无例题」「3–5 道自测题 + 5–10 条考点预测」等模板配额与跨层重复话术，改为按课程性质与用户诉求自适应组织；保留面向阅读版 PDF 的行首标记指引、`pseudo_box` 护栏、查课授课日期命名与完整落盘护栏，并保持 `enableStudyNotes` 开启时默认双出；同步补齐 `zju_fetch_transcript` / `zju_get_video_url` 对 `zju_login` 本机凭据库的说明。
+- **修复 `[例]` / `[证明]` 自由粗体子标签截断与 MCP 投影双开分支**：`zju_lecture/study_notes.py` 的 `block_boundary()` 与 `handout.py` 同步放行 `[例]` 与 `[证明]` 内无时间码的自由粗体子标签（含独占行 `**解法：**` / `**充分性**：`），仅带时间码新话题抬头或结构边界收尾；修复 `mcp_server.py` 的 `slide_image_mode_text()` 在 `ZJU_SLIDES_SOURCE=1` 与 `ZJU_EMBED_SLIDES=1` 双开时遗漏插图指令的问题，并改为换行分段输出；同步对齐 `format-spec.md`、`scholia-notes/SKILL.md` 与 `docs/technical.md`。
+
+### 排版细节调整
+
+- **`[直觉]` 轻块改为细蓝左竖线并去除前缀**：`zju_lecture/handout_prelude.typ`、vendored `scholia/0.1.0/src/lib.typ`、`VENDORED.md`、`typography-spec.md` 与 `test_typography_unified.py` 同步调整 `[直觉]` 为去底色 1.0pt 模板蓝（`thm`）左竖线轻块，移除「直觉」前缀并支持蓝字引导语。
+
 ## 2.2.16 — 2026-11-30
 
 ### 个人课程列表查询

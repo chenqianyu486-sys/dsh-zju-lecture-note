@@ -1,7 +1,7 @@
 {
   "name": "scholia-notes",
-  "version": "2.2.16",
-  "contentHash": "sha256:6f5fb08c532ff7ea3dfeee9d5d73dcc8f71d59e0d7e22340d03afcd8a91da41d",
+  "version": "2.2.17",
+  "contentHash": "sha256:95ee63b8f2adf7c46bfada6848bc88e66aaf109de4de2e7a98d2ee468f2732cc",
   "fileCount": 12,
   "files": [
     {
@@ -18,8 +18,8 @@
     },
     {
       "path": "SKILL.md",
-      "sha256": "6f5fb08c532ff7ea3dfeee9d5d73dcc8f71d59e0d7e22340d03afcd8a91da41d",
-      "size": 14122,
+      "sha256": "95ee63b8f2adf7c46bfada6848bc88e66aaf109de4de2e7a98d2ee468f2732cc",
+      "size": 14134,
       "mode": "0644"
     },
     {
@@ -36,8 +36,8 @@
     },
     {
       "path": "references/format-spec.md",
-      "sha256": "2d84fa66762c8d5ec56f1bd663d5c08f2209d11feb6ee1942823802cff7148a5",
-      "size": 20180,
+      "sha256": "9a620ba514b425324ec60cd1a2bf4c9021b89a11e7e16b04742deff893cea589",
+      "size": 20820,
       "mode": "0644"
     },
     {
@@ -72,8 +72,8 @@
     },
     {
       "path": "references/typography-spec.md",
-      "sha256": "f9ff8f88e310e7c72f9174abf843f2fd69bc9c98f2028ccfd556656addb7c23e",
-      "size": 20328,
+      "sha256": "1c4d905ac44228a414a16a5862f2e6d3a1cc7312c2afd7356ee36e1b9a18be82",
+      "size": 20327,
       "mode": "0644"
     }
   ]
