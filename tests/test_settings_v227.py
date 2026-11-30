@@ -230,9 +230,9 @@ console.log(JSON.stringify({
     def test_docs_describe_live_settings(self):
         readme = read_text("README.md")
         self.assertIn("保存后**立即生效**", readme)
-        self.assertIn("Typst 可执行文件", readme)
-        self.assertIn("注册随包 Skill", readme)
         technical = read_text("docs", "technical.md")
+        self.assertIn("Typst 可执行文件", technical)
+        self.assertIn("注册随包 Skill", technical)
         self.assertIn("loader/volatile-update", technical)
         self.assertIn("typstPath", technical)
         changelog = read_text("CHANGELOG.md")

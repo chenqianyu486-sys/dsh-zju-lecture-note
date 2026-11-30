@@ -74,7 +74,7 @@
 | **投影讲义** | 开启投影抓取、对照写作与关键页插图 |
 | **全功能** | 开启全部扩展能力与登录辅助工具 |
 
-保存后**立即生效**（Agent 下一轮即可读取新配置，无需重启 dsh）。各开关与环境变量说明见 [docs/technical.md](https://www.google.com/search?q=docs/technical.md)。
+保存后**立即生效**（Agent 下一轮即可读取新配置，无需重启 dsh）。各开关与环境变量说明见 [docs/technical.md](docs/technical.md)。
 
 ## 常见问题
 
@@ -122,7 +122,7 @@ python -m zju_lecture.cli slides "<回放链接>" --download
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [docs/technical.md](https://www.google.com/search?q=docs/technical.md) | 目录结构、开关分层、PDF 排版、开发测试与发布流程 |
+| [docs/technical.md](docs/technical.md) | 目录结构、开关分层、PDF 排版、开发测试与发布流程 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |
 | [SECURITY.md](SECURITY.md) | 威胁模型、Cookie 生命周期与安全边界 |
 | [ATTRIBUTION.md](ATTRIBUTION.md) | 逐文件归属、第三方许可与参考实现说明 |

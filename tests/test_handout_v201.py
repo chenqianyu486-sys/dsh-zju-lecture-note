@@ -439,7 +439,8 @@ class TestServerInstructions(unittest.TestCase):
             text = mcp_server.server_instructions()
         self.assertIn("ZJU_RENDER_PDF=0", text)
         self.assertIn("zju_build_study_notes", text)
-        self.assertIn("视频直链", text)
+        self.assertIn("zju_get_video_url", text)
+        self.assertIn("zju_read_browser_cookie", text)
         self.assertIn("投影截图", text)
 
 
