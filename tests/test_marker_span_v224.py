@@ -27,7 +27,7 @@ if ROOT not in sys.path:
 
 from zju_lecture.handout import compile_handout, render_handout  # noqa: E402
 from zju_lecture.study_notes import (  # noqa: E402
-    block_boundary, render_typst, split_review_labels,
+    block_boundary, find_typst, render_typst, split_review_labels,
 )
 
 PROOF_NOTE = """## 一小节
@@ -1057,6 +1057,232 @@ class TestIntuitionDoesNotSwallowEmphasis(unittest.TestCase):
                 note_end = typst.index("#note[一句话直觉。]") + len("#note[一句话直觉。]")
                 if expected_tail != "a.png":
                     self.assertIn(expected_tail, typst[note_end:], follower)
+
+
+class TestEmphasisBlocksDoNotSwallowEachOther(unittest.TestCase):
+    """``> [!IMPORTANT]`` 与 ``[强调]``/``[易错]``/``[弱注]`` 不得相互吞并。"""
+
+    def test_important_only_wrapping_warn_and_aside_splits_without_empty_keypoint(self):
+        variants = (
+            (
+                "## 一节\n\n"
+                "> [!IMPORTANT]\n"
+                "> [易错]老师反复强调（含课后答疑 [00:16]）：外力脉冲必须放在最高阶初值上。"
+                "[弱注]投影第 39 页幻灯片有笔误，上文已修正。\n"
+            ),
+            (
+                "## 一节\n\n"
+                "> [!IMPORTANT] [易错]老师反复强调（含课后答疑 [00:16]）：外力脉冲必须放在最高阶初值上。"
+                "[弱注]投影第 39 页幻灯片有笔误，上文已修正。\n"
+            ),
+        )
+        for text in variants:
+            for typst in (render_handout(text).typst, render_typst(text).typst):
+                self.assertNotIn("#keypoint[", typst)
+                self.assertNotIn(r"\[易错\]", typst)
+                self.assertNotIn(r"\[弱注\]", typst)
+                self.assertIn("#warn[老师反复强调", typst)
+                self.assertIn("#aside[投影第 39 页幻灯片有笔误，上文已修正。]", typst)
+                self.assertIn("#warn[老师反复强调", typst)
+                warn_end = typst.index("#warn[")
+                aside_at = typst.index("#aside[")
+                self.assertLess(warn_end, aside_at)
+                self.assertIn("\n\n#aside[", typst)
+
+    def test_important_body_and_trailing_markers_split_into_distinct_blocks(self):
+        text = (
+            "## 一节\n\n"
+            "> [!IMPORTANT]\n"
+            "> 必须保证边界条件满足齐次性。\n"
+            "> [易错] 不要把非齐次项塞进低阶初值。\n"
+            "> [弱注] 教材第 4 章给出了等价推导。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("#keypoint[*重点*　必须保证边界条件满足齐次性。]", typst)
+            self.assertIn("#warn[不要把非齐次项塞进低阶初值。]", typst)
+            self.assertIn("#aside[教材第 4 章给出了等价推导。]", typst)
+            self.assertNotIn(r"\[易错\]", typst)
+            self.assertNotIn(r"\[弱注\]", typst)
+
+    def test_consecutive_quote_alerts_without_blank_line_do_not_merge(self):
+        text = (
+            "## 一节\n\n"
+            "> [!IMPORTANT] 第一条重点。\n"
+            "> [!WARNING] 第二条注意。\n"
+        )
+        handout_typst = render_handout(text).typst
+        self.assertIn("#keypoint[*重点*　第一条重点。]", handout_typst)
+        self.assertIn("*注意*　第二条注意。", handout_typst)
+        self.assertNotIn("[!WARNING]", handout_typst)
+
+        study_typst = render_typst(text).typst
+        self.assertIn("#keypoint[*重点*　第一条重点。]", study_typst)
+        self.assertIn("#quoted[*注意*　第二条注意。]", study_typst)
+        self.assertNotIn("[!WARNING]", study_typst)
+
+    def test_inline_markers_after_bold_colon_and_stacked_markers(self):
+        text = (
+            "## 一节\n\n"
+            "[强调] **重点结论。**[易错] 别漏掉符号。\n\n"
+            "[强调] **Important.** [易错] Trap.\n\n"
+            "[强调] 注意：[弱注] 补充说明。\n\n"
+            "[强调] [易错] 叠放标记只保留内层语义。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("#accent[*重点结论。*]", typst)
+            self.assertIn("#warn[别漏掉符号。]", typst)
+            self.assertIn("#accent[*Important.*]", typst)
+            self.assertIn("#warn[Trap.]", typst)
+            self.assertIn("#accent[注意：]", typst)
+            self.assertIn("#aside[补充说明。]", typst)
+            self.assertIn("#warn[叠放标记只保留内层语义。]", typst)
+            self.assertNotIn(r"\[易错\]", typst)
+            self.assertNotIn(r"\[弱注\]", typst)
+
+    def test_inline_code_and_list_inside_quote_are_not_falsely_split(self):
+        text = (
+            "## 一节\n\n"
+            "> [!IMPORTANT]\n"
+            "> 用法见 `[易错] 示例`。\n"
+            "> - 第一项。[强调] 仍属于列表。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("#keypoint[*重点*　", typst)
+            self.assertIn("[易错] 示例", typst)
+            self.assertNotIn("#warn[", typst)
+            self.assertNotIn("#accent[", typst)
+
+    def test_emphasis_marker_inside_details_answer_is_rendered(self):
+        text = (
+            "## 一节\n\n"
+            "**1.** 题干。\n\n"
+            "<details>\n"
+            "<summary>答案</summary>\n\n"
+            "解答正文。\n\n"
+            "[易错] 答案里的易错点。\n\n"
+            "</details>\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("#selftest(1)[题干。]", typst)
+            self.assertIn("#warn[答案里的易错点。]", typst)
+            self.assertNotIn(r"\[易错\]", typst)
+
+    def test_aside_inside_quote_or_on_next_line_omits_marker_label(self):
+        quoted_variants = (
+            (
+                "## 一节\n\n"
+                "> [弱注] 投影第 53 页（截图第 57 页）在列出 $\\psi_n$ 的积分表达式时，"
+                "被积函数误印成了 $\\varphi(\\xi)$，实际应为 $\\psi(\\xi)$。\n"
+            ),
+            "## 一节\n\n> [弱注]\n> 投影第 53 页。\n",
+        )
+        for text in quoted_variants:
+            handout_typst = render_handout(text).typst
+            self.assertIn("left: 2pt", handout_typst)
+            self.assertIn("#aside[投影第 53 页", handout_typst)
+            self.assertNotIn("弱注", handout_typst)
+
+            study_typst = render_typst(text).typst
+            self.assertIn("#quoted[\n#aside[投影第 53 页", study_typst)
+            self.assertNotIn("弱注", study_typst)
+
+        bare = "## 一节\n\n[弱注]\n投影第 53 页。\n"
+        for typst in (render_handout(bare).typst, render_typst(bare).typst):
+            self.assertIn("#aside[投影第 53 页。]", typst)
+            self.assertNotIn("弱注", typst)
+            self.assertNotIn("#quoted", typst)
+
+
+class TestOrderedListNumbering(unittest.TestCase):
+    """有序列表中间夹块级公式、代码块或被正文打断时不得重置回 ``1.``。"""
+
+    def test_indented_display_math_between_ordered_items_keeps_single_enum(self):
+        text = (
+            "## 一、冲激法\n\n"
+            "1. 代入方程并逐项比较系数：\n\n"
+            "   $$\n"
+            "   \\begin{cases}\n"
+            "   T_n'(t) + a T_n(t) = f_n(t), & t > 0 \\\\\n"
+            "   T_n(0) = \\varphi_n\n"
+            "   \\end{cases}\n"
+            "   $$\n\n"
+            "2. 求解模态方程：\n\n"
+            "   $$\n"
+            "   T_n(t) = e^(-t)\n"
+            "   $$\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("+ 代入方程并逐项比较系数：\n\n  $ cases(", typst)
+            self.assertIn("\n\n+ 求解模态方程：\n\n  $ T_n(t) = ", typst)
+
+    def test_unindented_display_math_between_ordered_items_stays_inside_item(self):
+        text = (
+            "## 一节\n\n"
+            "1. 第一步：\n\n"
+            "$$\n"
+            "x = 1\n"
+            "$$\n\n"
+            "2. 第二步：\n\n"
+            "$$\n"
+            "x = 2\n"
+            "$$\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("+ 第一步：\n\n  $ x = 1 $\n\n+ 第二步：", typst)
+
+    def test_explicit_non_one_start_after_interruption_uses_enum_item(self):
+        text = (
+            "## 一节\n\n"
+            "1. 第一步。\n\n"
+            "[易错] 别漏掉边界条件。\n\n"
+            "2. 第二步。\n"
+            "3. 第三步。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("+ 第一步。", typst)
+            self.assertIn("#warn[别漏掉边界条件。]", typst)
+            self.assertIn("#enum.item(2)[第二步。]", typst)
+            self.assertIn("+ 第三步。", typst)
+
+    def test_ordered_list_with_code_and_para_inside_example_keeps_numbering(self):
+        text = (
+            "## 一节\n\n"
+            "[例] 数值迭代 —— 按两步计算：\n\n"
+            "1. 初始化：\n\n"
+            "   ```python\n"
+            "   x = 0\n"
+            "   ```\n\n"
+            "   补充说明。\n\n"
+            "2. 迭代更新。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("+ 初始化：\n\n  #raw(", typst)
+            self.assertIn("\n\n  补充说明。\n\n+ 迭代更新。", typst)
+
+    @unittest.skipUnless(find_typst(), "本机没有 Typst，跳过真实编译")
+    def test_compiled_pdf_preserves_ordered_numbers_around_equations(self):
+        try:
+            from pypdf import PdfReader
+        except ImportError:
+            self.skipTest("缺少 pypdf，跳过 PDF 文本校验")
+
+        text = (
+            "# 标题\n\n"
+            "## 一、步骤\n\n"
+            "1. 第一步推导：\n\n"
+            "   $$\n"
+            "   a = b\n"
+            "   $$\n\n"
+            "2. 第二步结论。\n"
+        )
+        rendered = render_handout(text)
+        with tempfile.TemporaryDirectory() as directory:
+            pdf_path = os.path.join(directory, "out.pdf")
+            result = compile_handout(rendered.typst, pdf_path, workspace_root=directory)
+            self.assertTrue(result.ok, result.errors[:4])
+            extracted = "\n".join(page.extract_text() for page in PdfReader(pdf_path).pages)
+            self.assertIn("1. 第一步推导：", extracted)
+            self.assertIn("2. 第二步结论。", extracted)
 
 
 if __name__ == "__main__":

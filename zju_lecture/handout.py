@@ -54,13 +54,20 @@ from .study_notes import (
     is_overview_section,
     latex_to_typst,
     pad_inline_math,
+    ListItem,
+    format_list_items_typst,
+    parse_list_span,
     parse_timeline_list,
     parse_timeline_table,
     split_quote_alert,
     split_quote_items,
+    split_quote_segments,
     split_question_number,
     split_inline_markers,
+    is_quote_alert_line,
+    is_quote_inline_marker,
     split_review_labels,
+    strip_fence_block,
     strip_heading_number,
 )
 
@@ -656,19 +663,25 @@ def _timeline_block(
     return "#timeline(\n" + "\n".join(entries) + "\n)"
 
 
-def _quote_block(
-    lines: Sequence[str],
+def _collect_quote_lines(lines: Sequence[str], index: int) -> Tuple[List[str], int]:
+    """收集一段连续的 ``>`` 引用行；遇到后续 ``> [!ALERT]`` 时截断，避免吞并。"""
+    quote_lines: List[str] = []
+    total = len(lines)
+    while index < total and lines[index].strip().startswith(">"):
+        if quote_lines and is_quote_alert_line(lines[index]):
+            break
+        quote_lines.append(lines[index])
+        index += 1
+    return quote_lines, index
+
+
+def _render_quote_body(
+    cleaned: Sequence[str],
     warnings: List[str],
     image_resolver,
     refs: Optional[Dict[str, str]] = None,
 ) -> str:
-    """引用块；GitHub 风格的 ``> [!IMPORTANT]`` 渲染成淡彩提示块。
-
-    引用块里常放「视频来源 + 时间点清单」，必须保留项目符号：把所有行
-    揉成一段会把清单压成一行长句（实测很难读）。
-    """
-    kind, cleaned = split_quote_alert(lines)
-
+    """把引用块里的纯引用文本/列表片段渲染成内部 Typst 内容。"""
     parts: List[str] = []
     buffer: List[str] = []
 
@@ -694,16 +707,36 @@ def _quote_block(
         text = cleaned[index]
         if _LIST_RE.match(text):
             flush_buffer()
-            list_lines: List[str] = []
-            while index < len(cleaned) and _LIST_RE.match(cleaned[index]):
-                list_lines.append(cleaned[index])
-                index += 1
-            parts.append(_list_block(list_lines, warnings, image_resolver, refs))
+            list_typst, index = _render_list_block(
+                cleaned, index, warnings, image_resolver, refs
+            )
+            parts.append(list_typst)
             continue
         buffer.append(text)
         index += 1
     flush_buffer()
-    body = "\n\n".join(part for part in parts if part.strip())
+    return "\n\n".join(part for part in parts if part.strip())
+
+
+def _wrap_plain_quote(body: str) -> str:
+    return (
+        "#block(\n"
+        "  inset: (left: 12pt, y: 3pt),\n"
+        '  stroke: (left: 2pt + rgb("' + _PALETTE["hairline"] + '")),\n'
+        '  text(fill: rgb("' + _PALETTE["muted"] + '"))[' + body + "]\n"
+        ")"
+    )
+
+
+def _render_quote_segment(
+    kind: str,
+    cleaned: Sequence[str],
+    warnings: List[str],
+    image_resolver,
+    refs: Optional[Dict[str, str]] = None,
+) -> str:
+    """把引用块里的纯引用/alert 段渲染成 Typst 片段。"""
+    body = _render_quote_body(cleaned, warnings, image_resolver, refs)
 
     label, tone = {
         "IMPORTANT": ("重点", "thm"),
@@ -725,13 +758,132 @@ def _quote_block(
             '  stroke: (left: 2.5pt + rgb("' + accent + '")),\n'
             ")[" + "*" + label + "*　" + body + "]"
         )
-    return (
-        "#block(\n"
-        "  inset: (left: 12pt, y: 3pt),\n"
-        '  stroke: (left: 2pt + rgb("' + _PALETTE["hairline"] + '")),\n'
-        '  text(fill: rgb("' + _PALETTE["muted"] + '"))[' + body + "]\n"
-        ")"
+    return _wrap_plain_quote(body)
+
+
+def _render_quote_marker_segment(
+    seg_lines: Sequence[str],
+    warnings: List[str],
+    image_resolver,
+    refs: Optional[Dict[str, str]] = None,
+) -> str:
+    match = _MARKER_BLOCK_RE.match(seg_lines[0].strip())
+    if not match or match.group(1) not in MARKERS:
+        return ""
+    name = match.group(1)
+    first_text = match.group(2)
+    call, _shape = MARKERS[name]
+    if call is None:
+        return "#divider"
+    extra = list(seg_lines[1:])
+    body_lines = ([first_text] if first_text else []) + extra
+    fragment, _paragraphs = _render_marker_block(
+        name,
+        body_lines,
+        "",
+        warnings,
+        image_resolver,
+        refs,
+        has_attached_extra=bool(extra and name in ("直觉", "练习")),
+        has_first_line=bool(first_text.strip()),
     )
+    return fragment
+
+
+def _quote_block(
+    lines: Sequence[str],
+    warnings: List[str],
+    image_resolver,
+    refs: Optional[Dict[str, str]] = None,
+) -> str:
+    """引用块；GitHub 风格的 ``> [!IMPORTANT]`` 渲染成淡彩提示块。
+
+    普通 ``>`` 引用块内若写了 ``[弱注]`` / ``[强调]`` / ``[易错]``，剥去方括号
+    标签并保留左竖线引用样式；alert 块（如 ``> [!IMPORTANT]``）内混入的标记则
+    拆成独立片段渲染，避免被吞进 ``重点`` 蓝色段落。
+    """
+    kind, segments = split_quote_segments(lines)
+    if (
+        not kind
+        and segments
+        and all(
+            seg_type == "quote" or is_quote_inline_marker(seg_lines)
+            for seg_type, seg_lines in segments
+        )
+    ):
+        inner_parts: List[str] = []
+        for seg_type, seg_lines in segments:
+            if seg_type == "quote":
+                inner_parts.append(
+                    _render_quote_body(seg_lines, warnings, image_resolver, refs)
+                )
+            else:
+                inner_parts.append(
+                    _render_quote_marker_segment(seg_lines, warnings, image_resolver, refs)
+                )
+        body = "\n\n".join(part for part in inner_parts if part.strip())
+        return _wrap_plain_quote(body)
+
+    out: List[str] = []
+    for seg_type, seg_lines in segments:
+        if seg_type == "quote":
+            out.append(
+                _render_quote_segment(kind, seg_lines, warnings, image_resolver, refs)
+            )
+        else:
+            out.append(
+                _render_quote_marker_segment(seg_lines, warnings, image_resolver, refs)
+            )
+    return "\n\n".join(part for part in out if part.strip())
+
+
+def _render_list_items(
+    items: Sequence[ListItem],
+    warnings: List[str],
+    image_resolver,
+    refs: Optional[Dict[str, str]] = None,
+) -> str:
+    """用共享的列表排版器渲染 ``parse_list_span`` 产出的列表项。"""
+
+    def render_head(item: ListItem) -> str:
+        body = _join_paragraph(item.head_lines)
+        if not item.ordered:
+            body = re.sub(
+                r"^\[([ xX])\]\s*",
+                lambda m: "☑ " if m.group(1).lower() == "x" else "☐ ",
+                body,
+            )
+        return _render_inline(body, warnings, image_resolver, refs=refs)
+
+    def render_block(btype: str, blines: Sequence[str]) -> str:
+        if btype == "math":
+            return _read_display_math(blines, 0, warnings)[0]
+        if btype == "code":
+            info, body = strip_fence_block(blines)
+            return _code_block(info, body)
+        if btype == "quote":
+            return _quote_block(blines, warnings, image_resolver, refs)
+        if btype == "image":
+            match = _IMAGE_RE.match(blines[0].strip())
+            if match:
+                return _image_block(
+                    match.group(1), match.group(2), warnings, image_resolver, refs
+                )
+        return _render_rich_text(_join_paragraph(blines), warnings, image_resolver, refs)
+
+    return format_list_items_typst(items, render_head, render_block)
+
+
+def _render_list_block(
+    lines: Sequence[str],
+    index: int,
+    warnings: List[str],
+    image_resolver,
+    refs: Optional[Dict[str, str]] = None,
+) -> Tuple[str, int]:
+    """收集并渲染从 ``index`` 开始的完整列表，返回 ``(Typst, 下一行下标)``。"""
+    items, next_index = parse_list_span(lines, index, single_dollar_math=False)
+    return _render_list_items(items, warnings, image_resolver, refs), next_index
 
 
 def _list_block(
@@ -740,24 +892,8 @@ def _list_block(
     image_resolver,
     refs: Optional[Dict[str, str]] = None,
 ) -> str:
-    out: List[str] = []
-    for line in lines:
-        match = _LIST_RE.match(line)
-        if not match:
-            continue
-        indent, marker, body = match.group(1), match.group(2), match.group(3)
-        level = min(3, len(indent.expandtabs(4)) // 2)
-        bullet = "-" if marker in ("-", "*", "+") else "+"
-        body = re.sub(
-            r"^\[([ xX])\]\s*",
-            lambda m: "☑ " if m.group(1).lower() == "x" else "☐ ",
-            body,
-        )
-        out.append(
-            "  " * level + bullet + " "
-            + _render_inline(body, warnings, image_resolver, refs=refs)
-        )
-    return "\n".join(out)
+    items, _next = parse_list_span(lines, 0, single_dollar_math=False)
+    return _render_list_items(items, warnings, image_resolver, refs)
 
 
 def _code_block(info: str, body: Sequence[str]) -> str:
@@ -935,6 +1071,36 @@ def _split_knot_title_lines(body: List[str]) -> Tuple[str, List[str]]:
     return title, remainder
 
 
+def _collect_marker_lines(
+    lines: Sequence[str],
+    index: int,
+    name: str,
+    first_text: str,
+) -> Tuple[List[str], int, bool]:
+    """收集标记行之后的配套正文行，返回 ``(正文行, 下一行下标, 是否贴靠块)``。"""
+    if name == "直觉":
+        extra, next_index = collect_note_extra(lines, index + 1, first_text)
+        if extra:
+            return ([first_text] if first_text else []) + extra, next_index, True
+        body_lines, next_index = _collect_marker_body(
+            lines, index + 1, first_text, False, False, name,
+        )
+        return body_lines, next_index, False
+    if name == "练习":
+        extra, next_index = collect_practice_extra(lines, index + 1, first_text)
+        if extra:
+            return ([first_text] if first_text else []) + extra, next_index, True
+        body_lines, next_index = _collect_marker_body(
+            lines, index + 1, first_text, False, False, name,
+        )
+        return body_lines, next_index, False
+    body_lines, next_index = _collect_marker_body(
+        lines, index + 1, first_text, _absorbs_blocks(name),
+        name == "证明", name,
+    )
+    return body_lines, next_index, False
+
+
 def _render_block_sequence(
     lines: Sequence[str],
     warnings: List[str],
@@ -982,6 +1148,32 @@ def _render_block_sequence(
             out.append("#divider")
             index += 1
             continue
+        marker = _MARKER_BLOCK_RE.match(stripped)
+        if marker and marker.group(1) in MARKERS:
+            flush()
+            name = marker.group(1)
+            first_text = marker.group(2)
+            call, _shape = MARKERS[name]
+            if call is None:
+                out.append("#divider")
+                index += 1
+                continue
+            body_lines, index, has_attached_extra = _collect_marker_lines(
+                lines, index, name, first_text
+            )
+            fragment, inner_paragraphs = _render_marker_block(
+                name,
+                body_lines,
+                "",
+                warnings,
+                image_resolver,
+                refs,
+                has_attached_extra=has_attached_extra,
+                has_first_line=bool(first_text.strip()),
+            )
+            out.append(fragment)
+            paragraphs += inner_paragraphs
+            continue
         if stripped.startswith("$$"):
             flush()
             math, index = _read_display_math(lines, index, warnings)
@@ -989,11 +1181,10 @@ def _render_block_sequence(
             continue
         if _LIST_RE.match(raw):
             flush()
-            list_lines: List[str] = []
-            while index < total and _LIST_RE.match(lines[index]):
-                list_lines.append(lines[index])
-                index += 1
-            out.append(_list_block(list_lines, warnings, image_resolver, refs))
+            list_typst, index = _render_list_block(
+                lines, index, warnings, image_resolver, refs
+            )
+            out.append(list_typst)
             continue
         if stripped.startswith("|") and stripped.endswith("|"):
             rows: List[str] = []
@@ -1012,10 +1203,7 @@ def _render_block_sequence(
             continue
         if stripped.startswith(">"):
             flush()
-            quote_lines: List[str] = []
-            while index < total and lines[index].strip().startswith(">"):
-                quote_lines.append(lines[index])
-                index += 1
+            quote_lines, index = _collect_quote_lines(lines, index)
             out.append(_quote_block(quote_lines, warnings, image_resolver, refs))
             continue
         fence = _FENCE_RE.match(stripped)
@@ -1291,33 +1479,9 @@ def _render_body(
                 count(name)
                 index += 1
                 continue
-            has_attached_extra = False
-            if name == "直觉":
-                extra, next_index = collect_note_extra(lines, index + 1, first_text)
-                if extra:
-                    body_lines = ([first_text] if first_text else []) + extra
-                    index = next_index
-                    has_attached_extra = True
-                else:
-                    body_lines, index = _collect_marker_body(
-                        lines, index + 1, first_text, False, False, name,
-                    )
-            elif name == "练习":
-                extra, next_index = collect_practice_extra(lines, index + 1, first_text)
-                if extra:
-                    body_lines = ([first_text] if first_text else []) + extra
-                    index = next_index
-                    has_attached_extra = True
-                else:
-                    body_lines, index = _collect_marker_body(
-                        lines, index + 1, first_text, False, False, name,
-                    )
-            else:
-                body_lines, index = _collect_marker_body(
-                    lines, index + 1, first_text, _absorbs_blocks(name),
-                    name == "证明", name,
-                )
-            call, _shape = MARKERS[name]
+            body_lines, index, has_attached_extra = _collect_marker_lines(
+                lines, index, name, first_text
+            )
             number = ""
             if call in _KNOT_CALLS:
                 counts["knot"] = counts.get("knot", 0) + 1
@@ -1465,30 +1629,15 @@ def _render_body(
             continue
 
         if _LIST_RE.match(raw):
-            list_lines: List[str] = []
-            while index < total:
-                line = lines[index]
-                if _LIST_RE.match(line):
-                    list_lines.append(line)
-                    index += 1
-                    continue
-                candidate = line.strip()
-                if not candidate or _is_block_start(line):
-                    break
-                # Markdown 的惰性续行：接到上一条列表项后面。否则一条
-                # 换行会把有序列表截断成两个，编号又从 1 开始。
-                if list_lines:
-                    list_lines[-1] = _join_paragraph([list_lines[-1], line])
-                index += 1
-            out.append(_list_block(list_lines, warnings, image_resolver, refs))
+            list_typst, index = _render_list_block(
+                lines, index, warnings, image_resolver, refs
+            )
+            out.append(list_typst)
             count("list")
             continue
 
         if stripped.startswith(">"):
-            quote_lines: List[str] = []
-            while index < total and lines[index].strip().startswith(">"):
-                quote_lines.append(lines[index])
-                index += 1
+            quote_lines, index = _collect_quote_lines(lines, index)
             out.append(_quote_block(quote_lines, warnings, image_resolver, refs))
             count("quote")
             continue
