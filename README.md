@@ -1,6 +1,6 @@
 # 浙大智云课堂讲义插件（ZJU Lecture Agent Plugin）
 
-[](https://github.com/deepseek-ai/deepseek-harness)
+<a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white" alt="powered by dsh" /></a>
 
 把浙大智云课堂（`classroom.zju.edu.cn`）回放一键整理为**结构化 Markdown、阅读版 PDF 与可选填空复习笔记**。  
 由 [`nzw806/zju-lecture-summerizer-`](https://github.com/nzw806/zju-lecture-summerizer-) 改编，面向 **DeepSeek Harness（dsh）** 及兼容 MCP / Skill 的 Agent 客户端。
