@@ -711,6 +711,8 @@ class TestEmbedSlideSetting(unittest.TestCase):
             self.assertEqual(inst.count("投影作为讲义来源"), 1)
             self.assertIn("讲义插图模式已开启", inst)
             self.assertIn("pseudo_box", inst)
+            self.assertIn("本节速览", inst)
+            self.assertIn("竖向时间线", inst)
             self.assertIn("授课日期命名", inst)
             self.assertIn("不要只在对话里贴", inst)
 

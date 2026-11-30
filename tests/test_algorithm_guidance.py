@@ -41,6 +41,37 @@ class TestAlgorithmGuidanceScope(unittest.TestCase):
         self.assertNotIn("The note must follow this structure", codex_prompt)
         self.assertIn("never force algorithm boxes or complexity labels", codex_prompt)
 
+    def test_prompts_require_overview_opening_and_flexible_body(self):
+        """固定以「本节速览」及时间线格式开头，其余模块自由编排。"""
+        skill_text = read(os.path.join("skills", "zju-lecture-summarizer", "SKILL.md"))
+        self.assertIn("## 本节速览", skill_text)
+        self.assertIn("- `[00:03–00:25]` **知识板块标题**", skill_text)
+        self.assertIn("- **核心结论**：", skill_text)
+        self.assertIn("竖向时间线", skill_text)
+        self.assertIn("后续正文模块", skill_text)
+
+        for rel in (
+            os.path.join("lib", "index.js"),
+            "mcp_server.py",
+            os.path.join("adapters", "deepseek_harness", "system_prompt.txt"),
+            os.path.join("adapters", "openai_codex", "assistant_instructions.md"),
+        ):
+            text = read(rel)
+            self.assertIn("## 本节速览", text, msg=f"{rel} 缺少固定开篇引导")
+            self.assertIn("核心结论", text, msg=f"{rel} 缺少速览核心结论约定")
+
+        # 校验 SKILL.md 里的开篇示例可直接被阅读版 PDF 渲染为封面 + 时间线且无告警
+        from zju_lecture.handout import render_handout
+
+        start = skill_text.index("# <课程名>：<本节核心主题>")
+        end = skill_text.index("```", start)
+        sample = skill_text[start:end].strip() + "\n\n## 核心原理\n\n正文内容 `[00:10]`。\n"
+        rendered = render_handout(sample)
+        self.assertEqual(rendered.warnings, [])
+        self.assertIn("#cover(", rendered.typst)
+        self.assertIn("#timeline(", rendered.typst)
+        self.assertEqual(rendered.blocks.get("timeline"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

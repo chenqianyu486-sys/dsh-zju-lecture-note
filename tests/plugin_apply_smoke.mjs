@@ -347,6 +347,8 @@ try {
   if (!liveText.includes("填空笔记已开启")) throw new Error("volatile refs did not reach the prompt (study notes)");
   if (!liveText.includes("登录辅助工具已开启")) throw new Error("volatile refs did not reach the prompt (login tools)");
   if (!coreText.includes("讲义与 PDF 排版")) throw new Error("core prompt misses the PDF layout guidance");
+  if (!coreText.includes("本节速览")) throw new Error("core prompt misses the opening overview anchor");
+  if (!coreText.includes("竖向时间线")) throw new Error("core prompt misses the overview timeline format rule");
   if (!coreText.includes("授课日期命名")) throw new Error("core prompt misses the date-naming rule");
   if (!coreText.includes("不要只在对话里贴")) throw new Error("core prompt misses the write-full-note guardrail");
   if (!coreText.includes("不强套固定章节模板")) throw new Error("core prompt misses the flexible structure rule");
