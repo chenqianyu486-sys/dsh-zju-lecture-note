@@ -770,6 +770,68 @@ class TestImageEndsSpan(unittest.TestCase):
         self.assertFalse(block_boundary("![x](a.png \"题注\")", after_marker=True))
         self.assertTrue(block_boundary("---"))
         self.assertTrue(block_boundary("<details>"))
+        self.assertFalse(block_boundary("**思路分析**：先看边界。", example=True))
+        self.assertFalse(block_boundary("**解法：**", example=True))
+        self.assertTrue(block_boundary("**周期函数的处理**", example=True))
+        self.assertTrue(block_boundary("**历史意义** `[00:31]`：下一话题。", example=True))
+        self.assertFalse(block_boundary("**充分性**：设 $x>0$。", proof=True))
+        self.assertFalse(block_boundary("**第一步：**", proof=True))
+        self.assertTrue(block_boundary("**应用** `[00:31]`：下一话题。", proof=True))
+        self.assertTrue(block_boundary("**怎么修**：补位移电流。", example=False))
+
+    def test_example_free_bold_labels_stay_inside_box_in_both_pipelines(self):
+        text = (
+            "## 一节\n\n"
+            "[例] 求导示例 —— 求 $f(x)=x^2$ 的导数。\n\n"
+            "**思路切入**：利用幂函数求导法则。\n\n"
+            "**思路分析**：把指数提前。\n\n"
+            "**解法：**\n\n"
+            "1. 写出幂函数求导公式；\n"
+            "2. 代入得 $f'(x)=2x$。\n\n"
+            "**注意**：常数项导数为 0。\n\n"
+            "**历史意义** `[00:31]`：下一话题。\n"
+        )
+        handout_typst = render_handout(text).typst
+        handout_ex = handout_typst[
+            handout_typst.index("#example("):handout_typst.index("#h(2em)*历史意义*")
+        ]
+        for label in ("思路切入", "思路分析", "解法：", "注意"):
+            self.assertIn("*" + label + "*", handout_ex)
+        self.assertIn("#h(2em)*历史意义*", handout_typst)
+
+        study_typst = render_typst(text).typst
+        study_ex = study_typst[
+            study_typst.index("#example["):study_typst.index("#h(2em)*历史意义*")
+        ]
+        for label in ("思路切入", "思路分析", "解法：", "注意"):
+            self.assertIn("*" + label + "*", study_ex)
+        self.assertIn("#h(2em)*历史意义*", study_typst)
+
+    def test_proof_bold_substeps_stay_inside_proof_in_both_pipelines(self):
+        text = (
+            "## 一节\n\n"
+            "[证明] 分两步完成：\n\n"
+            "**充分性**：设 $x>0$，显然成立。\n\n"
+            "**必要性：**\n\n"
+            "1. 反设 $x\\le 0$；\n"
+            "2. 导出矛盾。\n\n"
+            "**工程应用** `[00:45]`：下一话题。\n"
+        )
+        handout_typst = render_handout(text).typst
+        handout_proof = handout_typst[
+            handout_typst.index("#proof["):handout_typst.index("#h(2em)*工程应用*")
+        ]
+        self.assertIn("*充分性*", handout_proof)
+        self.assertIn("*必要性：*", handout_proof)
+        self.assertIn("导出矛盾", handout_proof)
+
+        study_typst = render_typst(text).typst
+        study_proof = study_typst[
+            study_typst.index("#proof["):study_typst.index("#h(2em)*工程应用*")
+        ]
+        self.assertIn("*充分性*", study_proof)
+        self.assertIn("*必要性：*", study_proof)
+        self.assertIn("导出矛盾", study_proof)
 
 
 class TestHrDividerBoundary(unittest.TestCase):
@@ -857,8 +919,10 @@ class TestIntuitionAttachedListAndSchemeC(unittest.TestCase):
                 text = handle.read()
             note_def = text[text.index("#let note("):text.index("#let ", text.index("#let note(") + 5)]
             self.assertNotIn("fill: tint(", note_def, path)
-            self.assertIn("2pt +", note_def, path)
-            self.assertIn("muted", note_def, path)
+            self.assertIn("1.0pt +", note_def, path)
+            self.assertIn("thm", note_def, path)
+            self.assertNotIn("[直觉]", note_def, path)
+            self.assertIn("below: 0.55em", note_def, path)
             self.assertIn("lead: none", note_def, path)
 
 

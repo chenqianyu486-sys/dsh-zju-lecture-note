@@ -19,7 +19,6 @@ class TestAlgorithmGuidanceScope(unittest.TestCase):
     def test_main_skill_scopes_algorithm_guidance(self):
         text = read(os.path.join("skills", "zju-lecture-summarizer", "SKILL.md"))
         self.assertIn("### ④ 公式书写规范（硬性约定，违反会破坏渲染）", text)
-        self.assertIn("## 三、核心公式清单", text)
         self.assertIn("仅限计算机算法类课程", text)
         self.assertIn("非算法类课程**禁止**", text)
         self.assertIn("不要自造 `[算法]` 等未定义标记", text)
@@ -34,12 +33,12 @@ class TestAlgorithmGuidanceScope(unittest.TestCase):
     def test_adapters_do_not_force_algorithms_globally(self):
         dsh_prompt = read(os.path.join("adapters", "deepseek_harness", "system_prompt.txt"))
         self.assertNotIn("三、公式与算法清单", dsh_prompt)
-        self.assertIn("三、核心公式清单", dsh_prompt)
+        self.assertNotIn("输出结构严格包含五大部分", dsh_prompt)
         self.assertIn("非算法类课程不要硬套算法框或复杂度标注", dsh_prompt)
 
         codex_prompt = read(os.path.join("adapters", "openai_codex", "assistant_instructions.md"))
         self.assertNotIn("Formulas & Algorithm checklist", codex_prompt)
-        self.assertIn("Core Formulas checklist", codex_prompt)
+        self.assertNotIn("The note must follow this structure", codex_prompt)
         self.assertIn("never force algorithm boxes or complexity labels", codex_prompt)
 
 

@@ -692,11 +692,27 @@ class TestEmbedSlideSetting(unittest.TestCase):
             with mock.patch.dict(os.environ, {"ZJU_SLIDES_SOURCE": value}):
                 self.assertFalse(mcp_server.slides_as_source_enabled())
         with mock.patch.dict(
-            os.environ, {"ZJU_SLIDES_SOURCE": "1", "ZJU_EMBED_SLIDES": "0"}
+            os.environ, {"ZJU_ENABLE_SLIDES": "1", "ZJU_SLIDES_SOURCE": "1", "ZJU_EMBED_SLIDES": "0"}
         ):
             self.assertTrue(mcp_server.slides_as_source_enabled())
             self.assertFalse(mcp_server.embed_slides_enabled())
-            self.assertIn("投影作为讲义来源：开启", mcp_server.slide_image_mode_text())
+            mode_text = mcp_server.slide_image_mode_text()
+            self.assertIn("投影作为讲义来源：开启", mode_text)
+            self.assertIn("本次不插入截图", mode_text)
+
+        with mock.patch.dict(
+            os.environ, {"ZJU_ENABLE_SLIDES": "1", "ZJU_SLIDES_SOURCE": "1", "ZJU_EMBED_SLIDES": "1"}
+        ):
+            mode_text = mcp_server.slide_image_mode_text()
+            self.assertIn("投影作为讲义来源：开启", mode_text)
+            self.assertIn("讲义插图模式已开启", mode_text)
+            inst = mcp_server.server_instructions()
+            self.assertIn("\n", inst)
+            self.assertEqual(inst.count("投影作为讲义来源"), 1)
+            self.assertIn("讲义插图模式已开启", inst)
+            self.assertIn("pseudo_box", inst)
+            self.assertIn("授课日期命名", inst)
+            self.assertIn("不要只在对话里贴", inst)
 
     def test_dsh_and_mcp_expose_the_switches(self):
         with open(os.path.join(ROOT, "lib", "index.js"), encoding="utf-8") as handle:

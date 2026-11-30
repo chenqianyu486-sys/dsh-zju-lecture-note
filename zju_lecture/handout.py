@@ -857,6 +857,7 @@ def _collect_marker_body(
                 stripped,
                 proof=proof,
                 after_marker=title_shot and not seen_content,
+                example=title_shot,
             ):
                 break
             if stripped:

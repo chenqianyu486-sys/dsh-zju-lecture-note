@@ -306,14 +306,17 @@ _HR_RE = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
 _PSEUDO_HEADING_RE = re.compile(
     r"^\*\*[^*\n]{1,40}\*\*(?:\s*`?\[\d{1,2}:\d{2}(?::\d{2})?\]`?)?\s*$"
 )
+#: 独占一行的粗体子标签（冒号写在粗体内且不带时间码），如 `**解法：**`、`**充分性：**`。
+#: 在 `[例]` / `[证明]` 内它是引出后续列表或公式的子标签，不应被当成新话题伪标题截断。
+_BOLD_COLON_SOLO_RE = re.compile(r"^\*\*[^*\n]{1,40}[：:]\*\*\s*$")
 
 #: 行内粗体小标题：`**矛盾从哪里来** \`[00:05]\`–\`[00:06]\`：…`。
 #: 它和整行粗体的伪标题是同一个意思（下一个话题的抬头），只是后面直接接了正文。
 #: 例题四段式的标签（`**题目**：` 等）必须排除，否则 `[例]` 会被拆散。
 _BOLD_LEAD_RE = re.compile(
     r"^\*\*([^*\n]{1,40})\*\*\s*"
-    r"(?:`?\[\d{1,2}:\d{2}(?::\d{2})?\]`?\s*"
-    r"(?:[–—~-]\s*`?\[\d{1,2}:\d{2}(?::\d{2})?\]`?)?\s*)?"
+    r"((?:`?\[\d{1,2}:\d{2}(?::\d{2})?\]`?\s*"
+    r"(?:[–—~-]\s*`?\[\d{1,2}:\d{2}(?::\d{2})?\]`?)?\s*)?)"
     r"[：:]"
 )
 _REVIEW_HEAD_LABELS = frozenset({"题目", "切入点", "关键步骤", "易错点", "易错"})
@@ -1633,7 +1636,7 @@ def _is_marker_line(text: str) -> bool:
 
 
 def block_boundary(
-    text: str, proof: bool = False, after_marker: bool = False
+    text: str, proof: bool = False, after_marker: bool = False, example: bool = False
 ) -> bool:
     """跨段装置是否应该在这一行**收尾**（两条 PDF 链路共用）。
 
@@ -1652,6 +1655,9 @@ def block_boundary(
       ``after_marker=True`` 时跳过：紧跟标记行的首图是题面截图，留在框内。
       ``proof=True`` 不豁免图片，否则 qed 会落到图后（见 TestQedGeometry）；
     * 粗体小标题 + 冒号（可带时间码）—— 例题四段式标签例外；
+      ``example=True`` 或 ``proof=True`` 时，无时间码的自由粗体子标签（如 ``**思路分析**：``、
+      ``**解法：**``、``**充分性**：``、``**第一步**：``）同样留在块内，仅带时间码的新话题抬头
+      （``**历史意义** `[00:31]`：``）收尾；
     * 短引导词 + 时间码 + 冒号 —— 与上一条同义，只是没加粗；
       ``proof=True`` 时跳过，避免把证明从中间截断（qed 会停在半路）；
     * 未知的中文标记（``[推导]``）—— 作者想开新块，只是名字不在表里。
@@ -1663,8 +1669,11 @@ def block_boundary(
         return False
     if re.match(r"^#{1,6}\s+", stripped):
         return True
-    if _is_marker_line(stripped) or _PSEUDO_HEADING_RE.match(stripped):
+    if _is_marker_line(stripped):
         return True
+    if _PSEUDO_HEADING_RE.match(stripped):
+        if not ((example or proof) and _BOLD_COLON_SOLO_RE.match(stripped)):
+            return True
     if _HR_RE.match(stripped) or _DETAILS_START_RE.match(stripped):
         return True
     if stripped.startswith(">") or stripped.startswith("\u26a0"):
@@ -1673,7 +1682,8 @@ def block_boundary(
         return True
     bold = _BOLD_LEAD_RE.match(stripped)
     if bold and bold.group(1).strip() not in _REVIEW_HEAD_LABELS:
-        return True
+        if not (example or proof) or bold.group(2).strip():
+            return True
     if not proof:
         lead = _PLAIN_LEAD_RE.match(stripped)
         if lead and lead.group(1).strip() not in _REVIEW_HEAD_LABELS:
@@ -1704,6 +1714,7 @@ def _collect_block_lines(
             stripped,
             proof=proof,
             after_marker=title_shot and not seen_content,
+            example=title_shot,
         ):
             break
         if stripped:
@@ -2699,6 +2710,7 @@ def _structural_label_lines(lines: Sequence[str]) -> Dict[int, str]:
                             stripped,
                             proof=(name == "证明"),
                             after_marker=(name == "例") and not seen_content,
+                            example=(name == "例"),
                         )
                     ):
                         break
