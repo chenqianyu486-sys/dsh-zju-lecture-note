@@ -994,5 +994,70 @@ class TestPracticeStemAbsorption(unittest.TestCase):
             self.assertIn("#selftest(1)[自测题。]", typst)
 
 
+class TestIntuitionDoesNotSwallowEmphasis(unittest.TestCase):
+    """``[直觉]`` 不得吞掉句末内联 ``[强调]``/``[易错]``/``[弱注]`` 或紧随结构块。"""
+
+    def test_inline_emphasis_after_intuition_splits_out_of_note(self):
+        text = (
+            "## 一节\n\n"
+            "[直觉] 把无穷维空间上的线性问题投影到正交基上 [00:53]-[00:54]。"
+            "[强调] 该方法强依赖方程与边界的线性性 [00:54]。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            note_at = typst.index("#note[")
+            accent_at = typst.index("#accent[")
+            self.assertLess(note_at, accent_at)
+            note_fragment = typst[note_at:accent_at]
+            self.assertNotIn("强调", note_fragment)
+            self.assertNotIn("强依赖", note_fragment)
+            self.assertIn("该方法强依赖方程与边界的线性性", typst[accent_at:])
+
+    def test_multiple_inline_markers_and_divider_with_math(self):
+        text = (
+            "## 一节\n\n"
+            "[直觉] 这意味着 $x = 1$。[强调] 必须线性。[易错] 别漏掉 $x \\neq 0$。[分隔] 后续正文。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("#note[这意味着", typst)
+            self.assertIn("#accent[必须线性。]", typst)
+            self.assertIn("#warn[别漏掉", typst)
+            self.assertIn("#divider", typst)
+            self.assertIn("#h(2em)后续正文。", typst)
+            self.assertNotIn(r"\[强调\]", typst)
+            self.assertNotIn(r"\[易错\]", typst)
+            self.assertNotIn(r"\[分隔\]", typst)
+
+    def test_inline_code_and_list_items_are_not_split(self):
+        text = (
+            "## 一节\n\n"
+            "[直觉] 用法见 `[强调] 示例`。\n\n"
+            "- 第一项。[强调] 仍属于列表。\n"
+            "- 第二项。\n"
+        )
+        for typst in (render_handout(text).typst, render_typst(text).typst):
+            self.assertIn("#note[用法见 ", typst)
+            self.assertIn("[强调] 示例", typst)
+            self.assertNotIn("#accent[", typst)
+            self.assertIn("- 第一项。", typst)
+            self.assertIn("- 第二项。", typst)
+
+    def test_intuition_stops_before_adjacent_blocks_without_blank_line(self):
+        cases = [
+            ("> [!IMPORTANT]\n> 重点内容。", "#keypoint["),
+            ("> 引用内容。", "引用内容。"),
+            ("⚠ 提醒内容。", "⚠ 提醒内容。"),
+            ("**伪标题**", "*伪标题*"),
+            ("[推导] 推导内容。", "#proof[推导内容。]"),
+            ("![图](a.png)", "a.png"),
+        ]
+        for follower, expected_tail in cases:
+            text = f"## 一节\n\n[直觉] 一句话直觉。\n{follower}\n"
+            for typst in (render_handout(text).typst, render_typst(text).typst):
+                self.assertIn("#note[一句话直觉。]", typst, follower)
+                note_end = typst.index("#note[一句话直觉。]") + len("#note[一句话直觉。]")
+                if expected_tail != "a.png":
+                    self.assertIn(expected_tail, typst[note_end:], follower)
+
+
 if __name__ == "__main__":
     unittest.main()

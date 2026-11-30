@@ -274,6 +274,90 @@ def split_review_labels(text: str) -> List[str]:
 #: 行首标记：`[定义] …`
 _MARKER_RE = re.compile(r"^\[([^\]\n]{1,8})\]\s*(.*)$")
 
+#: 句末标点后紧跟的底稿标记（如 `[直觉] ……。[强调] ……`）：模型常把 `[强调]` /
+#: `[易错]` / `[弱注]` 当成行内标记直接接在句号后面，导致前面的 `[直觉]`（或其他
+#: 装置）把整句吞进去并把 `[强调]` 原样印成字面量。在正文里按句末边界拆到新行，
+#: 两条 PDF 链路都能把它当独立装置渲染，且不会误伤代码、公式或列表项。
+_INLINE_MARKER_NAMES = "|".join(
+    re.escape(name) for name in sorted(MARKERS, key=len, reverse=True)
+)
+_INLINE_MARKER_SPLIT_RE = re.compile(
+    rf"((?:[。！？；][”’」』）)]?|[A-Za-z\)\]`'\"\x00][.!?;][\"'\)]?)\s*)"
+    rf"(\[(?:{_INLINE_MARKER_NAMES})\])"
+    rf"(?=\s*\S)"
+)
+_INLINE_DIVIDER_SPLIT_RE = re.compile(
+    rf"((?:[。！？；][”’」』）)]?|[A-Za-z\)\]`'\"\x00][.!?;][\"'\)]?)\s*)"
+    rf"(\[分隔\])"
+    rf"(?=\s|$)"
+)
+_INLINE_DIVIDER_TAIL_RE = re.compile(r"^(\[分隔\])[ \t]+(\S.*)$")
+_INLINE_DOLLAR_MATH_RE = re.compile(r"(?<!\$)\$(?!\$)([^$\n]+?)(?<!\$)\$(?!\$)")
+
+
+def split_inline_markers(text: str) -> str:
+    """把紧跟在句末标点后的底稿标记（如 `。[强调] …`）拆到新行。
+
+    假定外层已通过 :func:`transform_prose` 保护围栏与行内代码；这里额外保护单行
+    `$…$` 公式并跳过 `$$` 块级公式、列表、表格、引用与标题行。
+    """
+    out: List[str] = []
+    in_display = False
+    for raw_line in text.splitlines(keepends=True):
+        if raw_line.endswith("\n"):
+            line, ending = raw_line[:-1], "\n"
+        else:
+            line, ending = raw_line, ""
+        stripped = line.strip()
+        if stripped == "$$":
+            in_display = not in_display
+            out.append(raw_line)
+            continue
+        if (
+            in_display
+            or not stripped
+            or stripped.startswith(("$$", ">", "|", "#"))
+            or _is_list_line(line)
+        ):
+            out.append(raw_line)
+            continue
+
+        math_prefix = "\x00ZJU-MATH\x00"
+        while math_prefix in line:
+            math_prefix += "\x00"
+        kept_math: List[Tuple[str, str]] = []
+
+        def protect_math(match: "re.Match[str]") -> str:
+            token = f"{math_prefix}{len(kept_math)}\x00"
+            kept_math.append((token, match.group(0)))
+            return token
+
+        protected = _INLINE_DOLLAR_MATH_RE.sub(protect_math, line)
+        rewritten = _INLINE_MARKER_SPLIT_RE.sub(
+            lambda m: m.group(1).rstrip(" \t") + "\n" + m.group(2),
+            protected,
+        )
+        rewritten = _INLINE_DIVIDER_SPLIT_RE.sub(
+            lambda m: m.group(1).rstrip(" \t") + "\n" + m.group(2),
+            rewritten,
+        )
+        if rewritten != protected and "\n[分隔]" in rewritten:
+            sub_lines = rewritten.split("\n")
+            expanded: List[str] = [sub_lines[0]]
+            for sub in sub_lines[1:]:
+                tail = _INLINE_DIVIDER_TAIL_RE.match(sub)
+                if tail:
+                    expanded.append(tail.group(1))
+                    expanded.append(tail.group(2))
+                else:
+                    expanded.append(sub)
+            rewritten = "\n".join(expanded)
+
+        for token, original in kept_math:
+            rewritten = rewritten.replace(token, original)
+        out.append(rewritten + ending)
+    return "".join(out)
+
 #: 行尾原生 label：`<def:xxx>`
 _LABEL_RE = re.compile(r"\s*<([A-Za-z][A-Za-z0-9_.:-]*)>\s*$")
 
@@ -2765,7 +2849,9 @@ def render_typst(
     math_warnings: List[str] = []
 
     def prepare_prose(text: str) -> str:
-        text, _comments = _strip_html_comments(_collapse_display_math(text))
+        text, _comments = _strip_html_comments(text)
+        text = split_inline_markers(text)
+        text = _collapse_display_math(text)
         if convert_math:
             text, issues = _convert_draft_math(text)
             math_warnings.extend(issues)

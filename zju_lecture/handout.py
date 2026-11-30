@@ -59,6 +59,7 @@ from .study_notes import (
     split_quote_alert,
     split_quote_items,
     split_question_number,
+    split_inline_markers,
     split_review_labels,
     strip_heading_number,
 )
@@ -869,14 +870,12 @@ def _collect_marker_body(
             candidate = lines[index].strip()
             if (
                 not candidate
-                or _HEADING_RE.match(candidate)
-                or _is_marker_start(candidate)
-                or _HR_RE.match(candidate)
-                or candidate.lower().startswith("<details")
+                or block_boundary(candidate)
                 or candidate.startswith("$$")
                 or _LIST_RE.match(lines[index])
                 or candidate.startswith("|")
                 or _FENCE_RE.match(candidate)
+                or candidate.lower().startswith("</details")
             ):
                 break
             body.append(candidate)
@@ -1286,6 +1285,12 @@ def _render_body(
         if marker and marker.group(1) in MARKERS:
             name = marker.group(1)
             first_text = marker.group(2)
+            call, _shape = MARKERS[name]
+            if call is None:
+                out.append("#divider")
+                count(name)
+                index += 1
+                continue
             has_attached_extra = False
             if name == "直觉":
                 extra, next_index = collect_note_extra(lines, index + 1, first_text)
@@ -1631,9 +1636,10 @@ def render_handout(
         raise StudyNotesError(f"theme 只能是 light / dark，收到 {theme!r}")
 
     warnings: List[str] = []
-    # 去 HTML 注释只跑正文：代码示例里的 <!-- … --> 是要展示的内容，不能摘掉。
+    # 去 HTML 注释与拆句末内联标记只跑正文：代码示例里的 <!-- … --> 或 `[强调]` 原样保留。
     cleaned = transform_prose(
-        markdown.replace("\r\n", "\n"), lambda text: _HTML_COMMENT_RE.sub("", text)
+        markdown.replace("\r\n", "\n"),
+        lambda text: split_inline_markers(_HTML_COMMENT_RE.sub("", text)),
     )
     # `<details>` / `<summary>` 不再预先摊平：自测题的题干与答案要分别排成
     # `#selftest`（琥珀框）与 `#answer`（框外、灰色左线），见 _render_body。
