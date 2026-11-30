@@ -1,5 +1,12 @@
 # 更新日志
 
+## 2.2.18 — 2026-12-01
+
+### PDF 排版与防溢出完善
+
+- **独立长公式自适应折行与缩放防溢出**：`zju_lecture/handout_prelude.typ`、`zju_lecture/prelude.typ`、`zju_lecture/study_notes.py`、`skills/scholia-notes/references/starter.typ` 与 `typography-spec.md` 统一接入 `fit-block-equation`：未超容器宽度的公式保持原样居中与原有断页/间距；轻度超宽（宽度比 ≥ 80%）等比微缩保持单行；明显超宽（< 80%）优先在顶层关系/二元运算符或逗号/分号处自动折行（短左端对齐到 `=`），对不可拆宽矩阵/`cases`/大单分式等比缩放到容器宽度内兜底，并在 `tests/test_typography_unified.py` 增加两条链路的几何边界回归测试。
+- **块边界、列表与引用排版修复**：修复 `[直觉]` 块吞掉内联强调标记及紧随结构块、`[强调]` / `[易错]` / `[弱注]` 短装置跨块吞并、有序列表断号及普通引用块内 `[弱注]` 样式问题，并在 `tests/test_marker_span_v224.py` 补全回归测试。
+
 ## 2.2.17 — 2026-11-30
 
 ### 提示词精简与块边界修复
