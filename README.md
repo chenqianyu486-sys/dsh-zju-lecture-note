@@ -149,4 +149,4 @@ python -m zju_lecture.cli slides "<回放链接>" --download
 - [Typst](https://typst.app)（Apache-2.0）：PDF 排版编译器；插件不分发 Typst 二进制，缺少时从官方 Release 下载并按固定 SHA256 校验。
 - [`certifi`](https://github.com/certifi/python-certifi) 与 Mozilla CA 证书库：随包 `cacert.pem` 的来源。
 
-以及向所有为本插件提交 issue / pr、反馈问题的同学。
+最后，向所有关注本项目、分享使用体验、反馈问题的同学表示感谢。
