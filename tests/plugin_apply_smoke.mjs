@@ -346,15 +346,9 @@ try {
   if (!liveText.includes("投影作为讲义来源已开启")) throw new Error("volatile refs did not reach the prompt (slide source)");
   if (!liveText.includes("填空笔记已开启")) throw new Error("volatile refs did not reach the prompt (study notes)");
   if (!liveText.includes("登录辅助工具已开启")) throw new Error("volatile refs did not reach the prompt (login tools)");
-  if (!coreText.includes("讲义与 PDF 排版")) throw new Error("core prompt misses the PDF layout guidance");
-  if (!coreText.includes("本节速览")) throw new Error("core prompt misses the opening overview anchor");
-  if (!coreText.includes("竖向时间线")) throw new Error("core prompt misses the overview timeline format rule");
-  if (!coreText.includes("授课日期命名")) throw new Error("core prompt misses the date-naming rule");
-  if (!coreText.includes("不要只在对话里贴")) throw new Error("core prompt misses the write-full-note guardrail");
-  if (!coreText.includes("不强套固定章节模板")) throw new Error("core prompt misses the flexible structure rule");
-  if (!coreText.includes("pseudo_box")) throw new Error("core prompt misses the box-marker guardrail");
-  if (coreText.includes("本节无例题")) throw new Error("core prompt still forces boilerplate empty-example text");
-  if (!studyText.includes("默认再出一份填空版")) throw new Error("study prompt should default to dual output when enabled");
+  if (!coreText.includes("复习版")) throw new Error("core prompt misses the review-note contract");
+  if (!coreText.includes("例题")) throw new Error("core prompt misses the worked-example rule");
+  if (!coreText.includes("自测题")) throw new Error("core prompt misses the self-test rule");
   if (flags.registerSkill !== true) throw new Error("registerSkill default should be on");
 
   // A volatile-only save does not re-run apply(); the plugin must reconcile

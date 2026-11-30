@@ -253,7 +253,7 @@ def slide_image_mode_text() -> str:
         )
     if embed_slides_enabled():
         return (
-            "讲义插图模式：开启。写讲义前抓一次投影（整节课只抓一次），"
+            "讲义插图模式：开启。写讲义前调用一次 zju_fetch_slides(download=true, confirm=true)（整节课只抓一次），"
             "从返回的截图里挑 3–8 张关键页，按讲义所在目录的相对路径插入 Markdown；"
             "模型不能查看本地图片时，只在文末列截图索引，不要臆造截图内容。"
         )
@@ -282,9 +282,7 @@ def server_instructions() -> str:
         "主站失败时工具会自动回退互动式课堂后端，不要自行更换主机。"
         "本机没有可用登录态、或登录态已失效时，调用 zju_login(url=<这节课链接>) "
         "打开独立登录窗口：用户只需在窗口里正常登录，窗口会自动关闭并把登录态安全保存在本机；"
-        "不要让用户打开开发者工具复制 Cookie，也不要索要 Cookie / 密码。",
-        "登录态来源顺序：进程缓存 → ZJU_COOKIE → ZJU_COOKIE_FILE → zju_login 保存的本机登录态 → 本机 Edge。"
-        "ZJU_COOKIE / ZJU_COOKIE_FILE 是高级兜底，存在且损坏时会挡住 zju_login。",
+        "不要让用户打开开发者工具复制 Cookie，任何工具都不接受也不回显 Cookie / 密码。",
         "主链路：把链接或 sub_id 直接交给 zju_fetch_transcript（默认 per_minute；"
         "长课用 chunked；同一节课只抓一次，per_segment 仅在确实需要秒级时间戳时用）"
         "→ 可选 zju_extract_courseware → zju_write_note（自动命名、拒绝静默覆盖、"
@@ -296,15 +294,13 @@ def server_instructions() -> str:
         f"默认每节课生成一份独立讲义，单次最多自动处理 {AUTO_BATCH_LECTURE_LIMIT} 节，"
         "超出时先列出课次清单请用户筛选范围。"
         + _pdf_mode_text(),
-        "除用户另有指定外，讲义固定以「`# <课程名>：<本节主题>` + 来源/时长/上课时间多行引用块 + `## 本节速览`」开头——"
-        "`## 本节速览` 内必须按 `- `[HH:MM–HH:MM]` **板块标题**` 换行缩进两格写一句话要点（至少 2 条，空一行后接 `- **核心结论**：`）"
-        "以触发 PDF 竖向时间线样式，所有标题一律不手写序号前缀；其余模块按课程特点与用户诉求自由编排，"
-        "不强套固定章节模板或题量配额，也不编造未讲授的例题、作业或考试信息；关键处保留原始 [HH:MM] 时间戳。"
-        "用户只说「整理这节课」时按完整链路一次落盘写完，不要只在对话里贴一段摘要。"
-        "面向阅读版 PDF 保持清晰视觉层次，避免纯正文疲劳：定义、定理、例题、证明等宜用行首标记"
-        "（[定义] / [定理] / [例] / [证明] / [直觉] 等）与 > [!IMPORTANT] 排成方框或重点块，"
-        "不要写成 `#### 例 1：…` 或 `**证明**`（PDF 中排不出方框，会报 pseudo_box 警告）；"
-        "若文末附自测题，题干与多行 `<details><summary>答案</summary>` 之间须空一行。",
+        "讲义默认按「复习版」写：以「## 一、本课速览」开头（至少 2 条 `- `[HH:MM–HH:MM]` **板块标题**` + 缩进一句话要点，"
+        "空一行接 `- **核心结论**：` 以触发 PDF 竖向时间线）；每节保留 [HH:MM]；老师讲过的例题整理成"
+        "「题目 → 切入点 → 关键步骤 → 易错点」，本节没有例题就写「本节无例题」；"
+        "文末给 3–5 道自测题（`**1.** 题干` 独立成段，空一行接多行 `<details>` 折叠答案）与 5–10 条考点预测。"
+        "例题/定理/定义/证明要写成行首标记（[例] 标题 —— 正文 / [定理] … / [定义] … / [证明] …），"
+        "不要写成 `#### 例 1：…` 或 `**证明**`（PDF 中排不出方框，会报 pseudo_box 警告）。"
+        "用户只说「整理这节课」时按完整链路一次做完，不要只在对话里贴一段摘要。",
     ]
     if slides_enabled():
         parts.append(
@@ -330,18 +326,14 @@ def server_instructions() -> str:
         )
     if login_tools_enabled():
         parts.append(
-            "登录辅助工具已开启：视频直链与浏览器登录态工具已注册；"
-            "字幕鉴权属于核心链路，匿名被拒时会自行读取本机登录态，不依赖本开关。"
+            "登录辅助工具已开启（zju_get_video_url / zju_read_browser_cookie）；"
+            "字幕鉴权与 zju_login 属核心链路，不依赖本开关。"
         )
     else:
         parts.append(
             "登录辅助工具已关闭（ZJU_ENABLE_LOGIN_TOOLS=0）：视频直链与浏览器登录态工具不注册；"
-            "字幕鉴权仍由核心链路自动完成，投影抓取也自行解析登录态。"
+            "字幕鉴权与 zju_login 仍由核心链路自动完成。"
         )
-    parts.append(
-        "任何工具都不接受也不回显 Cookie 明文；登录态只来自本机配置、zju_login 保存的"
-        "本机登录态或本机 Edge，绝不进入对话与工具参数。"
-    )
     return "\n".join(parts)
 
 # Cookies read from the local browser are kept here instead of being handed
