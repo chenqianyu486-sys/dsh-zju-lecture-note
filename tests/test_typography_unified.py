@@ -241,6 +241,7 @@ def prelude_params():
 def vendored_params():
     text = read(VENDORED_LIB)
     cover = slice_between(text, "#let cover(", "counter(page).update(1)")
+    note = slice_between(text, "#let note(", "#let whisper(")
     sidenote = slice_between(text, "#let sidenote(", "#let recall(")
     h1 = slice_between(text, "heading.where(level: 1)", "heading.where(level: 2)")
     h2 = slice_between(text, "heading.where(level: 2)", "heading.where(level: 3)")
@@ -261,6 +262,10 @@ def vendored_params():
         "heading.h2.below": one(r"above: [\d.]+pt, below: ([\d.]+em)", h2),
         "heading.h3.above": one(r"above: ([\d.]+pt), below: [\d.]+em", h3),
         "heading.h3.below": one(r"above: [\d.]+pt, below: ([\d.]+em)", h3),
+        "note.size": one(r"size: ([\d.]+em), fill: p\.ink", note),
+        "note.inset": _inset(note),
+        "note.line": one(r"stroke: \(left: ([\d.]+pt)", note),
+        "note.space": one(r"above: ([\d.]+pt),\s*below: [\d.]+pt", note),
         "sidenote.leading": one(r"leading: ([\d.]+em)", sidenote),
         "sidenote.spacing": one(r"spacing: ([\d.]+em)", sidenote),
     }

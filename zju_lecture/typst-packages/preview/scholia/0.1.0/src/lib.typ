@@ -18,20 +18,19 @@
   let p = active.get()
   block(
     width: 100%, breakable: true,
-    stroke: (left: 2pt + p.muted), above: 8pt, below: 8pt,
-    inset: (left: 11pt, right: 6pt, top: 2pt, bottom: 3pt),
+    stroke: (left: 1.0pt + p.thm), above: 8pt, below: 8pt,
+    inset: (left: 11pt, right: 6pt, top: 3pt, bottom: 4pt),
   )[
     #set align(left)
     #set text(font: (..default-fonts.sans, ..default-fonts.cjk), size: 0.92em, fill: p.ink)
     #set list(indent: 1.0em, spacing: 0.45em)
     #set enum(indent: 1.0em, spacing: 0.45em)
     #if lead != none {
-      text(weight: "bold", fill: p.muted)[#lead]
-      v(0.3em)
+      block(above: 0pt, below: 0.55em)[
+        #text(weight: "bold", fill: p.thm)[#lead]
+      ]
       body
     } else {
-      text(weight: "bold", fill: p.muted)[直觉]
-      h(0.45em)
       body
     }
   ]

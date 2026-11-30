@@ -115,25 +115,24 @@ PATCHES = {
   let p = active.get()
   block(
     width: 100%, breakable: true,
-    stroke: (left: 2pt + p.muted), above: 8pt, below: 8pt,
-    inset: (left: 11pt, right: 6pt, top: 2pt, bottom: 3pt),
+    stroke: (left: 1.0pt + p.thm), above: 8pt, below: 8pt,
+    inset: (left: 11pt, right: 6pt, top: 3pt, bottom: 4pt),
   )[
     #set align(left)
     #set text(font: (..default-fonts.sans, ..default-fonts.cjk), size: 0.92em, fill: p.ink)
     #set list(indent: 1.0em, spacing: 0.45em)
     #set enum(indent: 1.0em, spacing: 0.45em)
     #if lead != none {
-      text(weight: "bold", fill: p.muted)[#lead]
-      v(0.3em)
+      block(above: 0pt, below: 0.55em)[
+        #text(weight: "bold", fill: p.thm)[#lead]
+      ]
       body
     } else {
-      text(weight: "bold", fill: p.muted)[直觉]
-      h(0.45em)
       body
     }
   ]
 }""",
-            "直觉块采用去底色灰左竖线轻块（2pt muted 左线、可选 lead 引导句与单句「直觉」标签）",
+            "直觉块采用去底色细蓝左竖线轻块（1.0pt thm 左线、无「直觉」前缀、可选蓝字 lead 引导句与紧贴列表间距）",
         ),
         (
             "src/lib.typ",
@@ -344,7 +343,7 @@ def write_index(entries: list) -> None:
         "| :--- | :--- |",
         "| `src/fonts.typ` | 字体表改为可再分发栈：`body`/`heading` 用 STIX Two + 随包 Notes Kai SC、Notes Serif SC；`sans` 用 Noto Sans / Liberation Sans / DejaVu Sans（中文回 Notes Kai SC）；移除 Optima / Avenir Next / Menlo / Songti SC |",
         "| `src/theorems.typ` | 方框标签（`Theorem` / `Definition` / `Example`）改用 `default-fonts.sans`，标签末尾句点同步 |",
-        "| `src/lib.typ` | `Your turn.` 标签改用 `sans`；二级/三级标题字号统一为 12.5pt / 11.5pt；一/二级标题上方留白 24pt / 22pt；边注段距补 0.4em |",
+        "| `src/lib.typ` | `Your turn.` 标签改用 `sans`；直觉块 `note` 改为去底色 1.0pt 模板蓝（`thm`）左竖线轻块（去除「直觉」前缀，支持蓝字 `lead`）；二级/三级标题字号统一为 12.5pt / 11.5pt；一/二级标题上方留白 24pt / 22pt；边注段距补 0.4em |",
         "",
         "  除上述补丁外，其余代码、`typst.toml` 与许可文件保持上游原样。",
         "",
