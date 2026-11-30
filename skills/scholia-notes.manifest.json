@@ -48,14 +48,14 @@
     },
     {
       "path": "references/prelude.typ",
-      "sha256": "61f2c9f4baeedfc29f4dc4209bb74d86a08d974ea54bb9ce73cb7427405a83d8",
-      "size": 9846,
+      "sha256": "a2cbe74e4342bc51d21ddf0c1ac91758cf5a70786c5a1547d1bdd931b54f77de",
+      "size": 14288,
       "mode": "0644"
     },
     {
       "path": "references/starter.typ",
-      "sha256": "19d4eed185420eebbb21c9856557aa191a67270cd3810b7611037301a06f6806",
-      "size": 2947,
+      "sha256": "2d192424c7254540811216fc4765436412ca869763383260472d1c3314667eea",
+      "size": 3032,
       "mode": "0644"
     },
     {
@@ -72,8 +72,8 @@
     },
     {
       "path": "references/typography-spec.md",
-      "sha256": "1c4d905ac44228a414a16a5862f2e6d3a1cc7312c2afd7356ee36e1b9a18be82",
-      "size": 20327,
+      "sha256": "af63907cbe83aaf2f25fbc6168a790ddf9e11012298c6b9f4219edcb63f4d2c5",
+      "size": 21288,
       "mode": "0644"
     }
   ]

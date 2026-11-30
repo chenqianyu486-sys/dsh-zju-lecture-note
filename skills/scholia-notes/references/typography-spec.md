@@ -211,6 +211,7 @@ timeline.body-size = 0.92em
 #set list(indent: 1.5em, spacing: 0.7em)
 #set enum(indent: 1.5em, spacing: 0.7em)
 #show math.equation.where(block: true): set block(above: 1.6em, below: 1.6em)
+#show math.equation.where(block: true): it => fit-block-equation(it, spacing: 1.6em)
 #set math.cases(gap: 0.6em)
 #show math.equation.where(block: false): it => box(inset: (top: 0.12em, bottom: 0.10em), it)
 ```
@@ -236,6 +237,19 @@ timeline.body-size = 0.92em
 2. **列距**：条件列前补 `quad`（1em）。`cases` 的列距 set 不了，通过内容补白实现。
 3. **行距**：`#set math.cases(gap: 0.6em)`。阅读版写在 `handout_prelude.typ`，填空笔记
    由 `render_typst` 写进固定头部，手工排版照抄 starter.typ；三处与机器块绑定。
+
+### 3.4 独立公式防溢出（`fit-block-equation`）
+
+**现象**：Typst 的块级公式（`$ … $`）不会自动折行；公式宽度超过正文版心或定理框宽度时，
+会居中向两侧溢出，冲破方框边界或挤进右侧边注栏。
+
+**做法**（`handout_prelude.typ` 与 `prelude.typ` 同逻辑）：
+
+1. 未超容器宽度时原样居中输出，保留原有断页、编号与 `body.formula` 间距；
+2. 轻度超宽（宽度比 ≥ 80%）时按容器宽度等比微缩，保持单行；
+3. 明显超宽（宽度比 < 80%）时先在顶层关系/二元运算符（`=`、`+`、`−` 等）或逗号处自动折行
+   （左端不超过容器 40% 时对齐到 `=`）；折行后仍超宽或不可拆（如宽矩阵、`cases`、大单分式）
+   再等比缩放至容器宽度内（`scale(..., reflow: true)`），确保不出框、不跑出页边。
 
 ## 4. 版心与边注
 

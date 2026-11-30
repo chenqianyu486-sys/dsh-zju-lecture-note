@@ -548,5 +548,77 @@ class TestPipelinesAgreeOnRenderedGeometry(unittest.TestCase):
                 self.assertNotIn(name, done.stdout, "%s 里出现了 %s" % (pdf, name))
 
 
+class TestBlockEquationOverflow(unittest.TestCase):
+    """独立长公式（正文/框内/列表内/超宽矩阵）不冲破容器与页边。"""
+
+    LONG_NOTE = "\n\n".join([
+        "# 长公式测试",
+        "## 一、长公式防溢出",
+        "$$",
+        "E = mc^2",
+        "$$",
+        "$$",
+        r"A(s) = a_0 + a_1 s + a_2 s^2 + a_3 s^3 + a_4 s^4 + a_5 s^5 + a_6 s^6 + a_7 s^7 + a_8 s^8 + a_9 s^9 + a_{10} s^{10} + a_{11} s^{11} + a_{12} s^{12} + a_{13} s^{13} + a_{14} s^{14} + a_{15} s^{15} = \sum_{k=0}^{15} a_k s^k",
+        "$$",
+        "$$",
+        r"M = \begin{pmatrix} 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 & 11 & 12 & 13 & 14 & 15 & 16 & 17 & 18 & 19 & 20 \\ 21 & 22 & 23 & 24 & 25 & 26 & 27 & 28 & 29 & 30 & 31 & 32 & 33 & 34 & 35 & 36 & 37 & 38 & 39 & 40 \end{pmatrix}",
+        "$$",
+        r"[定理] 框内超长公式 —— 测试框边界：",
+        "$$",
+        r"H(s) = \frac{b_m s^m + b_{m-1} s^{m-1} + \cdots + b_1 s + b_0}{a_n s^n + a_{n-1} s^{n-1} + \cdots + a_1 s + a_0} = K \frac{\prod_{i=1}^{m}(s - z_i)}{\prod_{j=1}^{n}(s - p_j)} = \sum_{i=1}^{n} \frac{r_i}{s - p_i} + \sum_{j=0}^{m-n} k_j s^j + c_0 + c_1 s + c_2 s^2",
+        "$$",
+        "$$",
+        r"M_{\text{box}} = \begin{pmatrix} 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 & 11 & 12 & 13 & 14 & 15 & 16 & 17 & 18 & 19 & 20 \\ 21 & 22 & 23 & 24 & 25 & 26 & 27 & 28 & 29 & 30 & 31 & 32 & 33 & 34 & 35 & 36 & 37 & 38 & 39 & 40 \end{pmatrix}",
+        "$$",
+    ])
+
+    def test_both_pipelines_and_starter_wire_fit_block_equation(self):
+        self.assertIn("fit-block-equation", read(HANDOUT_TYP))
+        self.assertIn("#let fit-block-equation(", read(FILLIN_PRELUDE))
+        self.assertIn("fit-block-equation", study_notes.render_typst("正文。").typst)
+        starter = os.path.join(os.path.dirname(SPEC), "starter.typ")
+        self.assertIn("fit-block-equation", read(starter))
+
+    def test_long_equations_stay_within_body_margins_in_both_pipelines(self):
+        pdftotext = _poppler("pdftotext")
+        if not _typst() or not pdftotext:
+            self.skipTest("需要 Typst 与 poppler 才能量渲染几何")
+        params = spec_params()
+        left_pt = float(params["page.body.left"].rstrip("cm")) * CM_TO_PT
+        right_pt = 595.276 - float(params["page.body.right"].rstrip("cm")) * CM_TO_PT
+
+        with tempfile.TemporaryDirectory(prefix="zju-eq-fit-") as tmp:
+            h_res = handout.render_handout(
+                self.LONG_NOTE, workspace_root=tmp,
+                note_path=os.path.join(tmp, "note.md"), toc=False,
+            )
+            h_pdf = os.path.join(tmp, "handout.pdf")
+            h_comp = handout.compile_handout(h_res.typst, h_pdf, workspace_root=tmp)
+            self.assertTrue(h_comp.ok, "；".join(h_comp.errors))
+
+            s_dir = os.path.join(tmp, "study")
+            s_draft = study_notes.build_draft(self.LONG_NOTE, title="长公式测试").text
+            s_typ = study_notes.render_typst(s_draft, convert_math=True)
+            s_comp = study_notes.compile_project(s_dir, s_typ.typst, make_png=False)
+            self.assertTrue(s_comp.ok, "；".join(s_comp.errors))
+            s_pdf = os.path.join(s_dir, "out.pdf")
+
+            for label, pdf in (("handout", h_pdf), ("study_notes", s_pdf)):
+                words = _word_boxes(pdftotext, pdf, 2)
+                # 页码在右下角；其余正文与公式都应落在正文左右边界内。
+                body_words = [w for w in words if not (w["text"] == "1" and w["x0"] > right_pt - 20)]
+                self.assertTrue(body_words, f"{label} 第 2 页缺少正文")
+                min_x = min(w["x0"] for w in body_words)
+                max_x = max(w["x1"] for w in body_words)
+                self.assertGreaterEqual(
+                    min_x, left_pt - 2.0,
+                    f"{label} 公式或正文超出左边界：min_x={min_x:.2f}pt < {left_pt:.2f}pt",
+                )
+                self.assertLessEqual(
+                    max_x, right_pt + 2.0,
+                    f"{label} 公式或正文超出右边界：max_x={max_x:.2f}pt > {right_pt:.2f}pt",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

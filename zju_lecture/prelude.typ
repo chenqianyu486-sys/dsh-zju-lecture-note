@@ -244,7 +244,161 @@
   cover(title, subtitle: subtitle, author: author, date: date, kicker: kicker)
 }
 
-// ── 7. 类型速查（写正文时照着选色相） ──
+// ── 7. 块级长公式防溢出（与 handout_prelude.typ 保持同一算法）──
+#let _eq-align = $&$.body
+#let _eq-op-before = (
+  "[=]", "[+]", "[−]", "[-]", "[≈]", "[≤]", "[≥]", "[≠]",
+  "[⇒]", "[⇔]", "[→]", "[↦]",
+)
+#let _eq-op-after = ("[,]", "[;]")
+#let _eq-open-delims = ("[(]", "[[]", "[{]", "[⟨]")
+#let _eq-close-delims = ("[)]", "[]]", "[}]", "[⟩]")
+#let _eq-is-space(ch) = ch == [ ] or ch.func() == h
+
+#let _eq-trim(items) = {
+  let out = items
+  while out.len() > 0 and _eq-is-space(out.first()) { out = out.slice(1) }
+  while out.len() > 0 and _eq-is-space(out.last()) { out = out.slice(0, out.len() - 1) }
+  out
+}
+
+#let _eq-split-chunks(children) = {
+  let chunks = ()
+  let cur = ()
+  let depth = 0
+  for ch in children {
+    let r = repr(ch)
+    if r in _eq-open-delims {
+      depth += 1
+      cur.push(ch)
+    } else if r in _eq-close-delims {
+      if depth > 0 { depth -= 1 }
+      cur.push(ch)
+    } else if depth == 0 and r in _eq-op-before and cur.len() > 0 {
+      let head = _eq-trim(cur)
+      if head.len() > 0 {
+        chunks.push(head)
+        cur = (ch,)
+      } else {
+        cur.push(ch)
+      }
+    } else if depth == 0 and r in _eq-op-after {
+      cur.push(ch)
+      let head = _eq-trim(cur)
+      if head.len() > 0 { chunks.push(head) }
+      cur = ()
+    } else {
+      cur.push(ch)
+    }
+  }
+  let tail = _eq-trim(cur)
+  if tail.len() > 0 { chunks.push(tail) }
+  chunks
+}
+
+#let _eq-wrap-lines(it, max-w) = {
+  if it.body.func() != [].func() { return none }
+  let children = it.body.at("children", default: ())
+  if children.len() == 0 { return none }
+  for ch in children {
+    let f = ch.func()
+    if ch == linebreak() or repr(ch) == "align-point()" or f == math.cases or f == math.mat {
+      return none
+    }
+  }
+  let chunks = _eq-split-chunks(children)
+  if chunks.len() <= 1 { return none }
+
+  let lines = ()
+  let cur = chunks.at(0)
+  for idx in range(1, chunks.len()) {
+    let chunk = chunks.at(idx)
+    let cand = cur + ([ ],) + chunk
+    let probe = [#math.equation(block: true, cand.join()) <_zju_eq_fitted>]
+    if measure(probe).width <= max-w {
+      cur = cand
+    } else {
+      lines.push(cur)
+      cur = chunk
+    }
+  }
+  lines.push(cur)
+  if lines.len() <= 1 { return none }
+
+  let first = lines.at(0)
+  let eq-pos = none
+  for i in range(first.len()) {
+    if repr(first.at(i)) in ("[=]", "[≈]", "[≤]", "[≥]", "[≠]") {
+      eq-pos = i
+      break
+    }
+  }
+  let can-align = false
+  if eq-pos != none and eq-pos > 0 and eq-pos < first.len() - 1 {
+    let lhs-probe = [#math.equation(block: true, first.slice(0, eq-pos).join()) <_zju_eq_fitted>]
+    if measure(lhs-probe).width <= max-w * 0.40 {
+      can-align = true
+    }
+  }
+
+  let formatted = if can-align {
+    let lhs = first.slice(0, eq-pos).join()
+    let rel = first.at(eq-pos)
+    let rhs = _eq-trim(first.slice(eq-pos + 1)).join()
+    let out = (lhs + [ ] + _eq-align + rel + [ ] + rhs,)
+    for idx in range(1, lines.len()) {
+      let ln = _eq-trim(lines.at(idx))
+      if repr(ln.at(0)) in ("[=]", "[≈]", "[≤]", "[≥]", "[≠]") {
+        out.push(_eq-align + "" + ln.join())
+      } else {
+        out.push(_eq-align + math.quad + "" + ln.join())
+      }
+    }
+    out
+  } else {
+    let out = (first.join(),)
+    for idx in range(1, lines.len()) {
+      let ln = _eq-trim(lines.at(idx))
+      if repr(ln.at(0)) in _eq-op-before {
+        out.push("" + ln.join())
+      } else {
+        out.push(ln.join())
+      }
+    }
+    out
+  }
+  [#math.equation(block: true, numbering: it.numbering, formatted.join(linebreak())) <_zju_eq_fitted>]
+}
+
+#let fit-block-equation(it, spacing: 1.6em) = {
+  if it.at("label", default: none) == <_zju_eq_fitted> {
+    it
+  } else {
+    block(above: spacing, below: spacing, width: 100%, layout(size => context {
+      let eq-w = measure(it).width
+      if eq-w <= size.width {
+        align(center, it)
+      } else {
+        let ratio = size.width / eq-w
+        let target = if ratio < 0.80 {
+          let wrapped = _eq-wrap-lines(it, size.width * 0.96)
+          if wrapped != none { wrapped } else { it }
+        } else {
+          it
+        }
+        let tw = measure(target).width
+        let rendered = if tw > size.width {
+          scale(calc.max(1%, (size.width - 1pt) / tw * 100%), reflow: true, target)
+        } else {
+          target
+        }
+        align(center, [#rendered <_zju_eq_fitted>])
+      }
+    }))
+  }
+}
+
+// ── 8. 类型速查（写正文时照着选色相） ──
 //   结论/定理/证明/回指  → thm  蓝
 //   定义/公理/术语/标签  → def  青绿
 //   例子/练习/填空缺口   → eg   琥珀

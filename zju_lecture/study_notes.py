@@ -3813,9 +3813,11 @@ def render_typst(
         f"#set list(indent: {LIST_INDENT}, spacing: {LIST_SPACING})",
         f"#set enum(indent: {LIST_INDENT}, spacing: {LIST_SPACING})",
         # 块级公式的上下间距显式给出：它不能跟着 par.spacing 一起变，
-        # 否则一调段间距，公式就贴到上下段落上。
+        # 否则一调段间距，公式就贴到上下段落上；超宽时通过 prelude 的
+        # `fit-block-equation` 自动折行/等比缩放到容器内，避免出框或跑出页边。
         "#show math.equation.where(block: true): set block("
         f"above: {EQUATION_BLOCK_SPACING}, below: {EQUATION_BLOCK_SPACING})",
+        f"#show math.equation.where(block: true): it => fit-block-equation(it, spacing: {EQUATION_BLOCK_SPACING})",
         # 方程组分支间距：默认 0.2em 会让带分式的相邻两行贴在一起。
         f"#set math.cases(gap: {CASES_ROW_GAP})",
         # 行内公式的上下留白：Typst 的行内数学盒子高度固定，分式/根式会压到
