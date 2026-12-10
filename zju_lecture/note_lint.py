@@ -24,7 +24,8 @@ from typing import List, NamedTuple
 
 from .markdown_code import INLINE_CODE_RE, fenced_line_flags
 from .study_notes import (
-    MARKERS, _UNKNOWN_MARKER_RE, _structural_label_lines,
+    MARKERS, _UNKNOWN_MARKER_RE, _is_list_line, _structural_label_lines,
+    split_inline_markers,
 )
 
 ERROR = "error"
@@ -138,6 +139,32 @@ def unmapped_latex_commands(text: str, known=None) -> List[str]:
     )
 
 
+#: 行内弱注只有「块级装置」一种写法：`[弱注]` 必须在行首（或紧跟句末标点，由渲染器
+#: 拆成独立一行）。写在句中间没有结束符，渲染器无法确定灰色到哪里为止，
+#: 只会把 `[弱注]` 原样印进 PDF —— 在这里直接报错，不静默吞掉。
+_WEAK_MARK = "[弱注]"
+_QUOTE_PREFIX_RE = re.compile(r"^\s*(?:>\s*)+")
+_ALERT_PREFIX_RE = re.compile(r"^\[![A-Za-z]+\]\s*")
+
+
+def has_inline_weak_note(probe: str) -> bool:
+    """``probe``（已去掉行内代码）里是否有无法渲染的行内 ``[弱注]``。"""
+    if _WEAK_MARK not in probe:
+        return False
+    body = _INLINE_MATH_RE.sub(" ", probe)
+    body = _QUOTE_PREFIX_RE.sub("", body, count=1)
+    body = _ALERT_PREFIX_RE.sub("", body.strip(), count=1).strip()
+    if not body:
+        return False
+    if body.startswith("|") or _is_list_line(body):
+        # 表格单元格 / 列表项里没有「块级装置」可言。
+        return _WEAK_MARK in body
+    for sub in split_inline_markers(body).split("\n"):
+        if sub.lstrip().find(_WEAK_MARK, 1) != -1:
+            return True
+    return False
+
+
 def check_markdown(text: str) -> List[Issue]:
     """Check a lecture-note Markdown document and return the findings."""
     issues: List[Issue] = []
@@ -244,6 +271,15 @@ def check_markdown(text: str) -> List[Issue]:
                 _excerpt(stripped),
             ))
 
+
+        if has_inline_weak_note(probe):
+            issues.append(Issue(
+                idx, ERROR, "inline_weak_note",
+                "`[弱注]` 不能写在句子中间（行内弱注不是合法语法）",
+                "`[弱注]` 是块级装置：另起一行写 `[弱注] 补充说明`，或接在句末标点之后；"
+                "句中的补充请改成括号 / 破折号，或删去。PDF 会因此跳过。",
+                _excerpt(stripped),
+            ))
 
         # Per-formula checks.
         for offset, body in _iter_inline_math(probe):

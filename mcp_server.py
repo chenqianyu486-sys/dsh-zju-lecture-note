@@ -1489,6 +1489,8 @@ def _render_note_pdf(note_path: str, note_text: str) -> List[str]:
     """
     if not is_inside_workspace(note_path):
         return ["PDF 跳过: 讲义在工作区外，未写 PDF（避免越界写入）"]
+    if any(item.code == "inline_weak_note" for item in check_markdown(note_text)):
+        return ["PDF 跳过: 句中的 [弱注] 不是合法语法，请按检查报告改成块级 [弱注] 后重新生成"]
     title, date = _note_cover_meta(note_path, note_text)
     try:
         from zju_lecture.handout import compile_handout_file
