@@ -24,8 +24,8 @@ from typing import List, NamedTuple
 
 from .markdown_code import INLINE_CODE_RE, fenced_line_flags
 from .study_notes import (
-    MARKERS, _UNKNOWN_MARKER_RE, _is_list_line, _structural_label_lines,
-    split_inline_markers,
+    MARKERS, _QUOTE_ALERT_RE, _UNKNOWN_MARKER_RE, _is_list_line,
+    _structural_label_lines, split_inline_markers,
 )
 
 ERROR = "error"
@@ -139,26 +139,52 @@ def unmapped_latex_commands(text: str, known=None) -> List[str]:
     )
 
 
-#: 行内弱注只有「块级装置」一种写法：`[弱注]` 必须在行首（或紧跟句末标点，由渲染器
-#: 拆成独立一行）。写在句中间没有结束符，渲染器无法确定灰色到哪里为止，
-#: 只会把 `[弱注]` 原样印进 PDF —— 在这里直接报错，不静默吞掉。
+#: 弱注只有「块级装置」一种写法：`[弱注]` 必须在行首（或紧跟句末标点，由渲染器
+#: 拆成独立一行）。写在句中间或写成 `[弱注: …]` 没有对应语法，渲染器无法识别，
+#: 只会把字面量原样印进 PDF —— 在这里直接报错，不静默吞掉。
 _WEAK_MARK = "[弱注]"
-_QUOTE_PREFIX_RE = re.compile(r"^\s*(?:>\s*)+")
-_ALERT_PREFIX_RE = re.compile(r"^\[![A-Za-z]+\]\s*")
+_WEAK_COLON_RE = re.compile(r"\[弱注\s*[:：]")
+_DISPLAY_PAIR_RE = re.compile(r"\$\$.+?\$\$")
+_UNESCAPED_INLINE_MATH_RE = re.compile(
+    r"(?<!\\)(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)(?<!\$)\$(?!\$)"
+)
+_UNESCAPED_SINGLE_DOLLAR_RE = re.compile(r"(?<!\\)(?<!\$)\$(?!\$)")
+_OPAQUE_TOKEN = "\x00Z\x00"
 
 
-def has_inline_weak_note(probe: str) -> bool:
-    """``probe``（已去掉行内代码）里是否有无法渲染的行内 ``[弱注]``。"""
-    if _WEAK_MARK not in probe:
+def has_inline_weak_note(raw: str) -> bool:
+    """原始单行 ``raw`` 里是否有无法渲染的行内 ``[弱注]`` 或 ``[弱注: …]``。"""
+    if "[弱注" not in raw:
         return False
-    body = _INLINE_MATH_RE.sub(" ", probe)
-    body = _QUOTE_PREFIX_RE.sub("", body, count=1)
-    body = _ALERT_PREFIX_RE.sub("", body.strip(), count=1).strip()
+    # 与渲染器（transform_prose / split_inline_markers）保持一致：
+    # 行内代码与公式用非空白且以 ``\x00`` 结尾的占位符遮盖，绝不能替成空格，
+    # 否则 `$x$ [弱注]`、句末标点与 `[弱注]` 间夹公式/代码会漏检，且 `See $x$. [弱注]` 会误报。
+    protected = _INLINE_CODE_RE.sub(_OPAQUE_TOKEN, raw)
+    body = protected.strip()
+    if body.startswith(">"):
+        # 只剥一层 `>`，与 study_notes.split_quote_alert 一致；
+        # 嵌套 `> > [弱注]` 不会被渲染器识别为标记，必须报错。
+        body = body[1:].lstrip()
+        alert = _QUOTE_ALERT_RE.match(body)
+        if alert:
+            body = (alert.group(2) or "").strip()
     if not body:
         return False
-    if body.startswith("|") or _is_list_line(body):
-        # 表格单元格 / 列表项里没有「块级装置」可言。
-        return _WEAK_MARK in body
+
+    starts_display = body.startswith("$$")
+    body = _DISPLAY_PAIR_RE.sub(_OPAQUE_TOKEN, body)
+    if len(_UNESCAPED_SINGLE_DOLLAR_RE.findall(body)) % 2 == 0:
+        body = _UNESCAPED_INLINE_MATH_RE.sub(_OPAQUE_TOKEN, body)
+
+    if "[弱注" not in body:
+        return False
+    if _WEAK_COLON_RE.search(body):
+        return True
+    if _WEAK_MARK not in body:
+        return False
+    if starts_display or body.startswith("|") or _is_list_line(body):
+        # 块级公式开头、表格单元格、列表项里均不会把 `[弱注]` 渲染成块级装置。
+        return True
     for sub in split_inline_markers(body).split("\n"):
         if sub.lstrip().find(_WEAK_MARK, 1) != -1:
             return True
@@ -205,7 +231,9 @@ def check_markdown(text: str) -> List[Issue]:
             continue
 
         if in_display:
-            for command in unmapped_latex_commands(stripped):
+            closing_inline = "$$" in stripped
+            math_part = stripped.split("$$", 1)[0] if closing_inline else stripped
+            for command in unmapped_latex_commands(math_part):
                 issues.append(Issue(
                     idx, WARN, "latex_unmapped",
                     f"块级公式里的 `{command}` 没有 Typst 对应写法",
@@ -213,6 +241,23 @@ def check_markdown(text: str) -> List[Issue]:
                     "（Markdown 本身不受影响）。",
                     _excerpt(stripped),
                 ))
+            if closing_inline:
+                issues.append(Issue(
+                    idx, ERROR, "display_inline",
+                    "块级公式必须独占一行，不能写成 `$$...$$`",
+                    "把 `$$` 放到独立的两行上，中间是公式内容。",
+                    _excerpt(stripped),
+                ))
+                in_display = False
+                tail = stripped.split("$$", 1)[1].strip()
+                if tail and has_inline_weak_note("$$ " + tail):
+                    issues.append(Issue(
+                        idx, ERROR, "inline_weak_note",
+                        "`[弱注]` 只能作为块级标记使用，不支持句中写法或 `[弱注: …]`",
+                        "`[弱注]` 是块级装置：另起一行写 `[弱注] 补充说明`，或接在句末标点之后；"
+                        "句中的补充请改成括号 / 破折号，或删去。PDF 会因此跳过。",
+                        _excerpt(stripped),
+                    ))
             continue
 
         # Inline code spans are not math.
@@ -245,6 +290,11 @@ def check_markdown(text: str) -> List[Issue]:
                 "把 `$$` 放到独立的两行上，中间是公式内容。",
                 _excerpt(stripped),
             ))
+            # 非规范多行块级公式（如首行 `$$ x=1`，仅有奇数个 `$$`）也要切入
+            # in_display，否则后续闭合的独占 `$$` 会反向开启 in_display 并跳过全文。
+            if probe.count("$$") % 2 == 1:
+                in_display = True
+                display_start = idx
             # Keep the inner formula in scope so its own problems (a missing
             # brace, a bare pipe) are reported in the same pass.
             probe = re.sub(r"\$\$(.+?)\$\$", r"$\1$", probe)
@@ -262,7 +312,11 @@ def check_markdown(text: str) -> List[Issue]:
             ))
 
         unknown = _UNKNOWN_MARKER_RE.match(probe.strip())
-        if unknown and unknown.group(1) not in MARKERS:
+        if (
+            unknown
+            and unknown.group(1) not in MARKERS
+            and not _WEAK_COLON_RE.match(probe.strip())
+        ):
             issues.append(Issue(
                 idx, WARN, "unknown_marker",
                 f"未知标记 `[{unknown.group(1)}]`，PDF 里只会排成加粗小标题",
@@ -271,11 +325,10 @@ def check_markdown(text: str) -> List[Issue]:
                 _excerpt(stripped),
             ))
 
-
-        if has_inline_weak_note(probe):
+        if has_inline_weak_note(raw):
             issues.append(Issue(
                 idx, ERROR, "inline_weak_note",
-                "`[弱注]` 不能写在句子中间（行内弱注不是合法语法）",
+                "`[弱注]` 只能作为块级标记使用，不支持句中写法或 `[弱注: …]`",
                 "`[弱注]` 是块级装置：另起一行写 `[弱注] 补充说明`，或接在句末标点之后；"
                 "句中的补充请改成括号 / 破折号，或删去。PDF 会因此跳过。",
                 _excerpt(stripped),

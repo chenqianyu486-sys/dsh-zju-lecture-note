@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- **句中 `[弱注]` 检查报错**：`[弱注]` 只有块级写法；写在句子中间（含列表项、表格、标题、`[定义]` 等装置正文里）没有结束符、渲染器无法确定灰色范围。`note_lint` 新增 `inline_weak_note` 错误，`zju_write_note` / `zju_check_note` 的 PDF 步骤随之跳过，不再把字面量 `[弱注]` 静默排进 PDF。行首、句末标点之后与引用块内的既有写法不受影响。回归见 `tests/test_inline_weak_note_lint.py`。
+- **句中 `[弱注]` 与 `[弱注: …]` 检查报错（双链路拦截）**：`[弱注]` 只有块级写法；写在句子中间（含列表项、表格、标题、`[定义]` 等装置正文、嵌套引用 `> >`、未知 alert 或行内代码/公式邻接位置）以及写成 `[弱注: …]` / `[弱注：…]` 时，`note_lint` 统一报 `inline_weak_note` 错误并同步修复非规范 `$$` 块导致的漏检，阅读版（`zju_write_note` / `zju_check_note`）与填空版（`zju_build_study_notes(mode="compile")`）均随之拦截，不再把裸 `[弱注]` 静默排进 PDF；行首、句末标点之后与单层引用块内的既有合法写法不受影响。回归见 `tests/test_inline_weak_note_lint.py`。
 
 ## 2.2.18 — 2026-12-01
 

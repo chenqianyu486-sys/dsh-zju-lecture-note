@@ -1490,7 +1490,7 @@ def _render_note_pdf(note_path: str, note_text: str) -> List[str]:
     if not is_inside_workspace(note_path):
         return ["PDF 跳过: 讲义在工作区外，未写 PDF（避免越界写入）"]
     if any(item.code == "inline_weak_note" for item in check_markdown(note_text)):
-        return ["PDF 跳过: 句中的 [弱注] 不是合法语法，请按检查报告改成块级 [弱注] 后重新生成"]
+        return ["PDF 跳过: 句中的 [弱注] 或 [弱注: …] 不是合法语法，请按检查报告改成块级 [弱注] 后重新生成"]
     title, date = _note_cover_meta(note_path, note_text)
     try:
         from zju_lecture.handout import compile_handout_file
@@ -1666,6 +1666,19 @@ def _build_study_notes(arguments: Dict[str, Any]) -> str:
         return f"错误: 填空底稿不是 UTF-8 编码: {resolved}"
     except OSError as exc:
         return f"错误: 读取填空底稿失败: {exc}"
+
+    weak_issues = [
+        item for item in check_markdown(draft_text) if item.code == "inline_weak_note"
+    ]
+    if weak_issues:
+        lines_str = ", ".join(f"L{item.line}" for item in weak_issues[:5])
+        if len(weak_issues) > 5:
+            lines_str += f" 等共 {len(weak_issues)} 处"
+        return (
+            f"错误: 填空底稿存在无法渲染的 [弱注] 用法（{lines_str}），已停止编译。\n"
+            "`[弱注]` 是块级装置：请改成独占一行的 `[弱注] 补充说明`（或接在句末标点之后），"
+            "句中补充请改为括号 / 破折号或删去，修正后再重新编译。"
+        )
 
     theme = str(arguments.get("theme") or "light").strip().lower()
     try:
