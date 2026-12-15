@@ -1,6 +1,12 @@
 # 更新日志
 
-## 未发布
+## 2.2.19 — 2026-12-15
+
+### DeepSeek Harness 0.3.0 兼容
+
+- **放宽 DSH 运行时版本范围以兼容 0.3.0**：将 `package.json` 与 `package-lock.json` 中的 `engines.dsh` 以及 `@deepseek-ai/dsh-skill`、`@deepseek-ai/dsh-system-prompt`、`@deepseek-ai/dsh-tools` 的 `peerDependencies` 范围放宽至 `>=0.2.0-rc.2 <0.4.0-0`（同步更新 `docs/technical.md` 并在 `tests/test_dsh_plugin.py`、`tests/test_settings_v227.py` 增加范围与锁文件一致性回归断言）。经对照 DeepSeek Harness `0.3.0-rc.2` 核对，Host 侧接口（`defineTool`、`tools.register`、`skills.register`、`systemPrompt.section`、`workingDirectory` 与 `loader/volatile-update`）、Client 侧接口（`window.__ModuleLoader__.load`、React 19 兼容的纯 JS `React.createElement` 组件、`configForms`、`settings.section`、`sidebar.panellist`、`main` 插槽）以及内置 `@deepseek-ai/cordis` `4.2.0`、`@deepseek-ai/schemastery` `3.20.0` 均与现有声明保持兼容。
+
+### 讲义校验与排版修复
 
 - **句中 `[弱注]` 与 `[弱注: …]` 检查报错（双链路拦截）**：`[弱注]` 只有块级写法；写在句子中间（含列表项、表格、标题、`[定义]` 等装置正文、嵌套引用 `> >`、未知 alert 或行内代码/公式邻接位置）以及写成 `[弱注: …]` / `[弱注：…]` 时，`note_lint` 统一报 `inline_weak_note` 错误并同步修复非规范 `$$` 块导致的漏检，阅读版（`zju_write_note` / `zju_check_note`）与填空版（`zju_build_study_notes(mode="compile")`）均随之拦截，不再把裸 `[弱注]` 静默排进 PDF；行首、句末标点之后与单层引用块内的既有合法写法不受影响。回归见 `tests/test_inline_weak_note_lint.py`。
 

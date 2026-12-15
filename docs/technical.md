@@ -183,8 +183,8 @@ dsh plugin --profile desktop add file:/absolute/path/to/zju-lecture-agent-plugin
 
 `--no-save --no-package-lock` 让这次安装只落进目录的 `node_modules`，不改 `package.json`。
 
-**版本要求**：dsh 按 `peerDependencies` 中的 `@deepseek-ai/dsh-*` 范围校验运行时版本，
-本插件声明 `>=0.2.0-rc.2 <0.3.0-0`，不匹配时需要显式的版本豁免
+**版本要求**：dsh 按 `engines.dsh` 与 `peerDependencies` 中的 `@deepseek-ai/dsh-*` 范围校验运行时版本，
+本插件声明 `>=0.2.0-rc.2 <0.4.0-0`，不匹配时需要显式的版本豁免
 （`dsh plugin allow-version`）。
 
 **GitHub 安装的 5 秒预检**：dsh 宿主在启动 pnpm 前会执行
