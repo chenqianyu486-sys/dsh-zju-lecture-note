@@ -18,7 +18,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_VERSION = "2.2.18"
+EXPECTED_VERSION = "2.2.19"
 
 #: dsh 设置页应当覆盖的所有字段。新增字段必须同时出现在这里、Config 与 client.js。
 SETTING_FIELDS = (
@@ -78,9 +78,12 @@ class TestVersionAlignment(unittest.TestCase):
             self.assertTrue(manifest["contentHash"].startswith("sha256:"), name)
 
     def test_package_lock_is_in_sync(self):
+        pkg = load_json("package.json")
         lock = load_json("package-lock.json")
         self.assertEqual(lock["version"], EXPECTED_VERSION)
         self.assertEqual(lock["packages"][""]["version"], EXPECTED_VERSION)
+        self.assertEqual(lock["packages"][""]["engines"]["dsh"], pkg["engines"]["dsh"])
+        self.assertEqual(lock["packages"][""]["peerDependencies"], pkg["peerDependencies"])
 
 
 class TestConfigCompleteness(unittest.TestCase):
