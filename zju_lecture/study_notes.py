@@ -3020,17 +3020,17 @@ def join_cjk_lines(lines: Sequence[str]) -> str:
 
 
 _OVERVIEW_SECTION_RE = re.compile(
-    r"(?:速览|时间线|脉络|课程大纲|课堂节奏|概览|timeline|overview)",
+    r"(?:速览|总览|时间线|脉络|课程大纲|课堂节奏|概览|timeline|overview)",
     re.IGNORECASE,
 )
 _TS_ATOM_RE = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?")
 _TIMELINE_RANGE_HEAD_RE = re.compile(
     r"^(?P<raw>"
-    r"(?:`\[\s*\d{1,2}:\d{2}(?::\d{2})?\s*[–—~-]\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]`)"
-    r"|(?:`\s*\d{1,2}:\d{2}(?::\d{2})?\s*[–—~-]\s*\d{1,2}:\d{2}(?::\d{2})?\s*`)"
-    r"|(?:\[\s*\d{1,2}:\d{2}(?::\d{2})?\s*[–—~-]\s*\d{1,2}:\d{2}(?::\d{2})?\s*\])"
-    r"|(?:\d{1,2}:\d{2}(?::\d{2})?\s*[–—~-]\s*\d{1,2}:\d{2}(?::\d{2})?)"
-    r"|(?:`?\[?\d{1,2}:\d{2}(?::\d{2})?\]?`?\s*[–—~-]\s*`?\[?\d{1,2}:\d{2}(?::\d{2})?\]?`?)"
+    r"(?:`\[\s*\d{1,2}:\d{2}(?::\d{2})?\s*[–—~～-]\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]`)"
+    r"|(?:`\s*\d{1,2}:\d{2}(?::\d{2})?\s*[–—~～-]\s*\d{1,2}:\d{2}(?::\d{2})?\s*`)"
+    r"|(?:\[\s*\d{1,2}:\d{2}(?::\d{2})?\s*[–—~～-]\s*\d{1,2}:\d{2}(?::\d{2})?\s*\])"
+    r"|(?:\d{1,2}:\d{2}(?::\d{2})?\s*[–—~～-]\s*\d{1,2}:\d{2}(?::\d{2})?)"
+    r"|(?:`?\[?\d{1,2}:\d{2}(?::\d{2})?\]?`?\s*[–—~～-]\s*`?\[?\d{1,2}:\d{2}(?::\d{2})?\]?`?)"
     r")(?:\s*[:：](?!\d)\s*(?P<rest_colon>.*)|\s+(?P<rest_space>.*)|\s*$)"
 )
 _TIMELINE_SINGLE_HEAD_RE = re.compile(
@@ -3042,7 +3042,7 @@ _TIMELINE_SINGLE_HEAD_RE = re.compile(
     r")(?:\s*[:：](?!\d)\s*(?P<rest_colon>.*)|\s+(?P<rest_space>.*)|\s*$)"
 )
 _TIMELINE_CELL_RANGE_RE = re.compile(
-    r"^`?\[?\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]?`?\s*[–—~-]\s*`?\[?\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]?`?$"
+    r"^`?\[?\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]?`?\s*[–—~～-]\s*`?\[?\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]?`?$"
 )
 _TIMELINE_CELL_SINGLE_RE = re.compile(r"^`?\[?\s*\d{1,2}:\d{2}(?::\d{2})?\s*\]?`?$")
 _TIMELINE_HDR_TIME_RE = re.compile(
@@ -3147,19 +3147,44 @@ def _collect_timeline_item_summary(
             if joined:
                 chunks.append(joined)
 
+    def is_indented_stop(text: str) -> bool:
+        if (
+            re.match(r"^#{1,6}\s+", text)
+            or _is_marker_line(text)
+            or _is_extra_nonprose_boundary(text)
+        ):
+            return True
+        unknown = _UNKNOWN_MARKER_RE.match(text)
+        return bool(unknown and unknown.group(1) not in MARKERS)
+
     while cursor < total:
         raw = lines[cursor]
         stripped = raw.strip()
         if not stripped:
+            # 宽松列表（节点首行与缩进摘要/子要点之间带空行）：
+            # 空行之后若是缩进续段或缩进子列表（且非围栏代码/非正文结构块），
+            # 仍归当前时间线节点；回到顶格则结束当前节点，交由外层决定是否继续下一点。
+            probe = cursor + 1
+            while probe < total and not lines[probe].strip():
+                probe += 1
+            if (
+                probe < total
+                and not code_lines[probe]
+                and lines[probe].startswith((" ", "\t"))
+                and not is_indented_stop(lines[probe].strip())
+            ):
+                flush_plain()
+                cursor = probe
+                continue
             break
         if code_lines[cursor]:
             break
         # 顶层新列表项直接结束当前节点的续行收集
         if not raw.startswith((" ", "\t")) and _is_list_line(raw):
             break
-        if block_boundary(stripped) or _is_extra_nonprose_boundary(stripped):
-            break
         if raw.startswith((" ", "\t")):
+            if is_indented_stop(stripped):
+                break
             sub_bullet = _BULLET_RE.match(raw)
             sub_ol = _OL_RE.match(raw)
             if sub_bullet:
@@ -3175,6 +3200,8 @@ def _collect_timeline_item_summary(
             plain_buf.append(stripped)
             cursor += 1
             continue
+        if block_boundary(stripped) or _is_extra_nonprose_boundary(stripped):
+            break
         # 非缩进懒续行
         plain_buf.append(stripped)
         cursor += 1

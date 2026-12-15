@@ -56,7 +56,7 @@ TIMELINE_SAMPLE = r"""# 概率论与数理统计 第 7 讲：大数定律
 
 class TestTimelineParsing(unittest.TestCase):
     def test_overview_section_detection(self):
-        for title in ("本课速览", "课堂脉络", "时间线", "Course Overview", "Timeline"):
+        for title in ("本课速览", "本课总览", "课堂脉络", "时间线", "Course Overview", "Timeline"):
             self.assertTrue(is_overview_section(title), title)
         for title in ("分章详解", "高频考点预测", "自测题", "考试与作业信息"):
             self.assertFalse(is_overview_section(title), title)
@@ -89,6 +89,50 @@ class TestTimelineParsing(unittest.TestCase):
         self.assertEqual(items[1], ("00:16–00:30", "乙板块", "第二段核心总结"))
         self.assertEqual(items[2], ("00:31–00:45", "丙板块", "- 子要点一\n- 子要点二"))
         self.assertEqual(items[3], ("00:46–01:00", "仅标题无摘要", ""))
+
+    def test_loose_item_blank_line_before_indented_summary(self):
+        md = (
+            "# 概率论与数理统计\n\n"
+            "## 一、本课速览\n\n"
+            "- `[00:03–00:23]` **课程提醒、区间估计与枢轴量**\n\n"
+            "  老师先提醒考试范围通知，随后回顾枢轴量三步法。\n\n"
+            "- `[00:24–00:52]` **单个正态总体均值的 Z 区间与 t 区间**\n\n"
+            "  **核心对照**：$\\sigma^2$ 已知用 $Z$，未知用 $t(n-1)$。\n\n"
+            "  补一段说明。\n\n"
+            "- `[00:53～01:11]` **成对数据与单个正态总体方差**\n\n"
+            "  - 成对先作差\n\n"
+            "  - 方差用 $\\chi^2(n-1)$\n\n"
+            "- **核心结论**：\n"
+            "  - 紧随其后的嵌套普通列表仍与时间线分离。\n\n"
+            "普通正文不应被吸进时间线。\n"
+        )
+        lines = md.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("- `[00:03"))
+        items, next_idx = parse_timeline_list(lines, start, allow_single_ts=True)
+        self.assertEqual(len(items), 3)
+        self.assertEqual(
+            items[0],
+            ("00:03–00:23", "课程提醒、区间估计与枢轴量", "老师先提醒考试范围通知，随后回顾枢轴量三步法。"),
+        )
+        self.assertEqual(
+            items[1],
+            (
+                "00:24–00:52",
+                "单个正态总体均值的 Z 区间与 t 区间",
+                "**核心对照**：$\\sigma^2$ 已知用 $Z$，未知用 $t(n-1)$。\n补一段说明。",
+            ),
+        )
+        self.assertEqual(
+            items[2],
+            ("00:53–01:11", "成对数据与单个正态总体方差", "- 成对先作差\n- 方差用 $\\chi^2(n-1)$"),
+        )
+        self.assertEqual(lines[next_idx].strip(), "")
+        for out in (render_handout(md).typst, render_typst(md).typst):
+            self.assertIn("#timeline(", out)
+            self.assertIn("课程提醒、区间估计与枢轴量", out)
+            self.assertIn("- *核心结论*", out)
+            self.assertGreater(out.index("核心结论"), out.index("成对先作差"))
+            self.assertGreater(out.index("普通正文不应被吸进时间线"), out.index("核心结论"))
 
     def test_legacy_three_column_table_parses_to_timeline(self):
         rows = [
