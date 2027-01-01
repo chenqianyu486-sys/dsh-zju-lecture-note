@@ -1,5 +1,17 @@
 # 更新日志
 
+## 2.2.20 — 2027-01-01
+
+### DeepSeek Harness 0.4.x 兼容
+
+- **放宽 DSH 运行时版本范围以兼容 0.4.x**：将 `package.json` 与 `package-lock.json` 中的 `engines.dsh` 以及 `@deepseek-ai/dsh-skill`、`@deepseek-ai/dsh-system-prompt`、`@deepseek-ai/dsh-tools` 的 `peerDependencies` 范围放宽至 `>=0.2.0-rc.2 <0.5.0-0`（同步更新 `docs/technical.md` 与版本一致性回归测试），保留 `engines.node >= 22.19.0` 以维持对 `0.2.x` / `0.3.x` 及独立 MCP 入口的兼容。
+- **修复 Cordis 4.3 fiber 存活校验与作用域清理**：`lib/index.js` 在 `syncTools()` / `syncSkills()` 中增加 `isScopeLive()` 检查，避免在 `loader/volatile-update` 到达非 live fiber 时触发 `FiberError('NOT_LIVE')`；`ctx.inject(["skills" | "tools" | "systemPrompt"])` 的清理回调改为绑定 `scoped.effect` 并在卸载时重置 `skillSignature` / `toolSignature` 与作用域引用，确保重建注入后可正常重新注册。
+- **修复 `form.mutate()` 的 `SettingsPathOpView.path` 参数格式**：`lib/client.js` 中 `#writeOne()` 与 `setFields()` 调用 `form.mutate()` 时将 `path: field` 改为 `path: [field]`，与上游 `@deepseek-ai/dsh-settings` 的 `SettingsPathOpView` 契约一致，避免预设批量写入失败后静默退回逐字段写入。
+
+### 讲义排版修复
+
+- **修复宽松列表写法的本课速览时间线退化问题**：当时间线节点首行与缩进摘要或子列表之间存在空行时，`_collect_timeline_item_summary` 支持向缩进续段/子列表前瞻吸收并改用结构性停止判定，同时补充「总览」小节名与全角波浪号范围匹配（回归见 `tests/test_timeline_overview.py`）。
+
 ## 2.2.19 — 2026-12-15
 
 ### DeepSeek Harness 0.3.0 兼容

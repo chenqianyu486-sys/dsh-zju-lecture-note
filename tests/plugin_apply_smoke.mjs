@@ -426,6 +426,86 @@ try {
     throw new Error(`live timeout edit did not re-register the tool: ${liveParse?.timeoutMs}`);
   }
 
+  // Cordis 4.3: registering on a non-live fiber throws FiberError('NOT_LIVE').
+  // Verify volatile-update skips non-live scopes and scope disposal + re-inject
+  // resets signatures so tools and skills register cleanly again.
+  const lifecycleState = { tools: [], skills: [], sections: [], disposers: [], listeners: {} };
+  const injectCallbacks = {};
+  const scopeDisposers = {};
+  const makeTrackedScope = (state) => {
+    const scope = makeScopedContext(state);
+    scope.fiber = { isLive: true, isDisposed: false };
+    scope.effect = (callback) => {
+      const dispose = callback();
+      if (typeof dispose === "function") {
+        scopeDisposers[scope.__name] = dispose;
+        state.disposers.push(dispose);
+      }
+      return dispose;
+    };
+    return scope;
+  };
+  const lifecycleCtx = {
+    effect: (callback) => {
+      const dispose = callback();
+      if (typeof dispose === "function") lifecycleState.disposers.push(dispose);
+      return dispose;
+    },
+    inject: (services, callback) => {
+      const key = services[0];
+      injectCallbacks[key] = callback;
+      const scope = makeTrackedScope(lifecycleState);
+      scope.__name = key;
+      lifecycleState[`${key}Scope`] = scope;
+      callback(scope);
+    },
+    on: (event, listener) => {
+      const bucket = lifecycleState.listeners[event] ?? [];
+      bucket.push(listener);
+      lifecycleState.listeners[event] = bucket;
+      return () => {};
+    },
+  };
+  const lifecycleConfig = {
+    ...Object.fromEntries(Object.entries(liveRefs).map(([k, v]) => [k, liveRef(v.get())])),
+    enableSlides: liveRef(false),
+    enableStudyNotes: liveRef(false),
+    enableLoginTools: liveRef(false),
+    registerSkill: liveRef(true),
+    timeoutMs: liveRef(60000),
+  };
+  allStates.push(lifecycleState);
+  apply(lifecycleCtx, lifecycleConfig);
+  const beforeNonLiveTools = lifecycleState.tools.length;
+  const beforeNonLiveSkills = lifecycleState.skills.length;
+  lifecycleState.toolsScope.fiber.isLive = false;
+  lifecycleState.skillsScope.fiber.isLive = false;
+  lifecycleConfig.enableSlides.set(true);
+  lifecycleConfig.enableStudyNotes.set(true);
+  for (const listener of lifecycleState.listeners["loader/volatile-update"] ?? []) {
+    listener([["enableSlides"], ["enableStudyNotes"]]);
+  }
+  if (lifecycleState.tools.length !== beforeNonLiveTools || lifecycleState.skills.length !== beforeNonLiveSkills) {
+    throw new Error("volatile-update registered into a non-live fiber scope");
+  }
+  // Dispose old scopes and re-inject fresh live scopes: signatures must reset.
+  scopeDisposers.tools?.();
+  scopeDisposers.skills?.();
+  if (lifecycleState.tools.length !== 0 || lifecycleState.skills.length !== 0) {
+    throw new Error(`scope disposal left registrations: tools=${lifecycleState.tools.length} skills=${lifecycleState.skills.length}`);
+  }
+  lifecycleConfig.enableSlides.set(false);
+  lifecycleConfig.enableStudyNotes.set(false);
+  const freshToolsScope = makeTrackedScope(lifecycleState);
+  freshToolsScope.__name = "tools";
+  const freshSkillsScope = makeTrackedScope(lifecycleState);
+  freshSkillsScope.__name = "skills";
+  injectCallbacks.tools(freshToolsScope);
+  injectCallbacks.skills(freshSkillsScope);
+  if (lifecycleState.tools.length !== 8 || lifecycleState.skills.length !== 3) {
+    throw new Error(`re-inject did not restore registrations: tools=${lifecycleState.tools.length} skills=${lifecycleState.skills.length}`);
+  }
+
   const parseTool = core.tools.find((tool) => tool.name === "zju_parse_url");
   const rendered = parseTool.output.render({}, { text: "hello" });
   if (rendered?.[0]?.text !== "hello") throw new Error("output renderer wraps text in JSON");

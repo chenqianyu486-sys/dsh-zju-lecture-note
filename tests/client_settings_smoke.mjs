@@ -57,12 +57,33 @@ const formState = {
   writable: true,
   revision: 7,
 }
+const mutateCalls = []
 const form = {
   getSnapshot: () => formState,
   subscribe: () => () => {},
   set: async (field, value) => {
     formCalls.push([field, value])
     formState.value = { ...formState.value, [field]: value }
+    return true
+  },
+  mutate: async (ops, expectedRevision) => {
+    if (expectedRevision !== formState.revision) {
+      throw new Error(`unexpected revision: ${expectedRevision} !== ${formState.revision}`)
+    }
+    if (!Array.isArray(ops) || ops.length === 0) {
+      throw new Error(`mutate ops must be a non-empty array: ${JSON.stringify(ops)}`)
+    }
+    const next = { ...formState.value }
+    for (const op of ops) {
+      if (!Array.isArray(op.path) || op.path.length !== 1 || typeof op.path[0] !== 'string') {
+        throw new Error(`SettingsPathOpView.path must be string[]: ${JSON.stringify(op)}`)
+      }
+      const field = op.path[0]
+      mutateCalls.push([field, op.value])
+      formCalls.push([field, op.value])
+      next[field] = op.value
+    }
+    formState.value = next
     return true
   },
 }
@@ -347,6 +368,28 @@ formState.value = { ...formState.value, slidesAsSource: true }
 face.settings.sync()
 if (activePresetId(settingsSlot.component({ t: (key) => key, settings: face.settings })) !== 'slides') {
   throw new Error('restoring the slides switch did not restore the highlight')
+}
+
+if (mutateCalls.length !== 24) {
+  throw new Error(`expected 24 mutate ops across presets, got ${mutateCalls.length}`)
+}
+
+// Verify #writeOne() fallback to form.mutate() when form.set is unavailable
+// also passes SettingsPathOpView.path as string[] with the current revision.
+const originalSet = form.set
+const fallbackCallsBefore = mutateCalls.length
+delete form.set
+try {
+  const ok = await face.settings.setField('enableLoginTools', true)
+  if (ok !== true) throw new Error('setField fallback via mutate did not succeed')
+  const fallbackOps = mutateCalls.slice(fallbackCallsBefore)
+  if (fallbackOps.length !== 1 || fallbackOps[0][0] !== 'enableLoginTools' || fallbackOps[0][1] !== true) {
+    throw new Error(`unexpected fallback mutate call: ${JSON.stringify(fallbackOps)}`)
+  }
+} finally {
+  form.set = originalSet
+  formState.value = { ...formState.value, enableLoginTools: false }
+  face.settings.sync()
 }
 
 process.stdout.write(`${JSON.stringify({
