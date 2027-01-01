@@ -234,10 +234,10 @@ class TestPackage(unittest.TestCase):
         self.assertIn(">=", manifest["engines"]["dsh"])
         self.assertIn("<", manifest["engines"]["dsh"])
 
-    def test_dsh_03_runtime_range_is_aligned(self):
+    def test_dsh_04_runtime_range_is_aligned(self):
         with open(os.path.join(ROOT, "package.json"), encoding="utf-8") as handle:
             manifest = json.load(handle)
-        expected_range = ">=0.2.0-rc.2 <0.4.0-0"
+        expected_range = ">=0.2.0-rc.2 <0.5.0-0"
         self.assertEqual(manifest["engines"]["dsh"], expected_range)
         for pkg in (
             "@deepseek-ai/dsh-skill",
@@ -247,7 +247,7 @@ class TestPackage(unittest.TestCase):
             self.assertEqual(manifest["peerDependencies"][pkg], expected_range, pkg)
         technical = read_text("docs", "technical.md")
         self.assertIn(expected_range, technical)
-        self.assertNotIn("<0.3.0-0", technical)
+        self.assertNotIn("<0.4.0-0", technical)
 
     def test_server_version_matches_the_package(self):
         import mcp_server

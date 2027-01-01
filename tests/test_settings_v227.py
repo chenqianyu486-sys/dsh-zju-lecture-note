@@ -18,7 +18,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_VERSION = "2.2.19"
+EXPECTED_VERSION = "2.2.20"
 
 #: dsh 设置页应当覆盖的所有字段。新增字段必须同时出现在这里、Config 与 client.js。
 SETTING_FIELDS = (
@@ -240,6 +240,20 @@ console.log(JSON.stringify({
         self.assertIn("typstPath", technical)
         changelog = read_text("CHANGELOG.md")
         self.assertIn(f"## {EXPECTED_VERSION}", changelog)
+
+    def test_client_mutate_uses_path_arrays(self):
+        client = read_text("lib", "client.js")
+        self.assertIn("{ op: 'set', path: [field], value }", client)
+        self.assertNotIn("{ op: 'set', path: field, value }", client)
+
+    def test_index_guards_scope_liveness_and_binds_scoped_effect(self):
+        index = read_text("lib", "index.js")
+        self.assertIn("function isScopeLive(scope)", index)
+        self.assertIn("if (!isScopeLive(toolsScope)) return;", index)
+        self.assertIn("if (!isScopeLive(skillsScope)) return;", index)
+        self.assertEqual(index.count("const owner = typeof scoped?.effect === \"function\" ? scoped : ctx;"), 3)
+        self.assertIn('skillSignature = "";', index)
+        self.assertIn('toolSignature = "";', index)
 
 
 class TestNodeSmokes(unittest.TestCase):
